@@ -32,6 +32,7 @@
 #include "sdmon.h"
 #include "rtcbat.h"
 #include "i18n.h"
+#include "ui_text.h"
 #include "audio.h"
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
@@ -44,6 +45,24 @@ Arduino_CO5300 *panel = new Arduino_CO5300(
   bus, LCD_RESET, 0 /*rotation*/, LCD_WIDTH, LCD_HEIGHT, 6, 0, 0, 0);
 // Framebuffer completo en PSRAM: dibujamos todo y hacemos flush() (sin parpadeo)
 Arduino_Canvas *gfx = new Arduino_Canvas(LCD_WIDTH, LCD_HEIGHT, panel);
+
+// Thin wrappers so every text draw/measurement in the sketch supports UTF-8
+// Traditional Chinese seamlessly while pure ASCII keeps the native fast path.
+static int16_t gUiTxtX = 0, gUiTxtY = 0;
+static uint8_t gUiTxtSz = 1;
+static uint16_t gUiTxtCol = 0xFFFF;
+static inline void uiSetSize(uint8_t s) { gUiTxtSz = s ? s : 1; gfx->setTextSize(gUiTxtSz); }
+static inline void uiSetColor(uint16_t c) { gUiTxtCol = c; gfx->setTextColor(c); }
+static inline void uiSetCursor(int x, int y) { gUiTxtX = (int16_t)x; gUiTxtY = (int16_t)y; gfx->setCursor(x, y); }
+static inline void uiPrint(const char *s) { gUiTxtX = (int16_t)uiDrawText(gfx, s, gUiTxtX, gUiTxtY, gUiTxtSz, gUiTxtCol); }
+static inline void uiPrint(char c) { char b[2] = { c, 0 }; uiPrint(b); }
+static inline int uiW(const char *s) { return uiTextWidth(s, gUiTxtSz); }
+static inline int uiWHalf(const char *s) { return uiTextWidth(s, gUiTxtSz) / 2; }
+static inline const char *dispCombatantName(const Combatant &c) {
+  if (c.dex >= 1 && c.dex <= DEX_COUNT && strcmp(c.name, DEX_TBL[c.dex].name) == 0)
+    return dexName(c.dex);
+  return c.name;
+}
 
 TouchDrvCST92xx touch;
 Pet pet;
@@ -142,7 +161,7 @@ uint8_t boxDetail = 0;        // box slot + 1 whose sheet is open
 bool releaseConfirm = false;
 #define BOX_PER_PAGE 6
 uint32_t partyBannerUntil = 0;   // "<name> joined the party!"
-char partyBannerName[14] = "";
+char partyBannerName[32] = "";
 #define PARTY_CELL_W 150
 #define PARTY_CELL_H 70
 #define PARTY_GRID_X 78
@@ -478,7 +497,7 @@ int8_t btlSwapWho = -1;        // 0 = your side, 1 = the foe's, -1 = nothing due
 uint8_t btlMenu = 0;
 #define BTL_LUNGE_MS 260
 #define BTL_HIT_MS 420
-char btlMsg[6][40];
+char btlMsg[6][80];
 uint8_t btlMsgCount = 0;   // queued lines; a tap shows the next
 #define BTL_CELL_W 160
 #define BTL_CELL_H 44
@@ -770,7 +789,7 @@ void loop() {
     // party first, then the box; only a full box makes it your choice
     if (party.add(pet.endedMon) || party.boxAdd(pet.endedMon)) {
       snprintf(partyBannerName, sizeof(partyBannerName), "%s",
-               pet.endedMon.nick[0] ? pet.endedMon.nick : DEX_TBL[pet.endedMon.dex].name);
+               pet.endedMon.nick[0] ? pet.endedMon.nick : dexName(pet.endedMon.dex));
       partyBannerUntil = now + 3500;
       pet.endedKind = CER_NONE;
       sfxPlay(SFX_MEDAL);
@@ -1253,20 +1272,20 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   const DexEntry &d = DEX_TBL[m.dex];
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
-  char head[36];
+  char head[64];
   snprintf(head, sizeof(head), "%s%s Lv.%u", m.shiny ? "*" : "",
-           m.nick[0] ? m.nick : d.name, (unsigned)m.level);
-  gfx->setTextColor(d.accent);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(head) * 6, 40);
-  gfx->print(head);
+           m.nick[0] ? m.nick : dexName(m.dex), (unsigned)m.level);
+  uiSetColor(d.accent);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(head), 40);
+  uiPrint(head);
   char ty[24];
   if (d.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeName(d.type1));
   else snprintf(ty, sizeof(ty), "%s/%s", typeName(d.type1), typeName(d.type2));
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(ty) * 3, 64);
-  gfx->print(ty);
+  uiSetColor(UI_TRACK);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(ty), 64);
+  uiPrint(ty);
 
   for (int i = 0; i < MOVE_SLOTS; i++)
     drawMoveRow(78 + i * 52, m.moves[i], false, m.dex);
@@ -1274,10 +1293,10 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   char st[40];
   snprintf(st, sizeof(st), "ATK %u  DEF %u  SPD %u  HP %u",
            party.atkOf(m), party.defOf(m), party.speOf(m), party.vitOf(m));
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(st) * 3, 300);
-  gfx->print(st);
+  uiSetColor(UI_INK);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(st), 300);
+  uiPrint(st);
 
   // Bringing one back is only offered while an egg is waiting. Otherwise it
   // would silently destroy whatever creature is currently alive, and a rule the
@@ -1289,19 +1308,19 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   gfx->fillRoundRect(PDET_L_X, PDET_BTN_Y, PDET_L_W, PDET_BTN_H, 10,
                      leftOk ? UI_BAR_OK : UI_TRACK);
   gfx->drawRoundRect(PDET_L_X, PDET_BTN_Y, PDET_L_W, PDET_BTN_H, 10, UI_INK);
-  gfx->setTextColor(leftOk ? UI_BG_DAY : 0x8410);
-  gfx->setTextSize(2);
-  gfx->setCursor(PDET_L_X + PDET_L_W / 2 - (int)strlen(leftLbl) * 6,
+  uiSetColor(leftOk ? UI_BG_DAY : 0x8410);
+  uiSetSize(2);
+  uiSetCursor(PDET_L_X + PDET_L_W / 2 - uiWHalf(leftLbl),
                  PDET_BTN_Y + PDET_BTN_H / 2 - 8);
-  gfx->print(leftLbl);
+  uiPrint(leftLbl);
 
   gfx->fillRoundRect(PDET_R_X, PDET_BTN_Y, PDET_R_W, PDET_BTN_H, 10, UI_BAR_BAD);
   gfx->drawRoundRect(PDET_R_X, PDET_BTN_Y, PDET_R_W, PDET_BTN_H, 10, UI_INK);
-  gfx->setTextColor(UI_WHITE);
-  gfx->setTextSize(1);
-  gfx->setCursor(PDET_R_X + PDET_R_W / 2 - (int)strlen(T(S_RELEASE_BTN)) * 3,
+  uiSetColor(UI_WHITE);
+  uiSetSize(1);
+  uiSetCursor(PDET_R_X + PDET_R_W / 2 - uiWHalf(T(S_RELEASE_BTN)),
                  PDET_BTN_Y + PDET_BTN_H / 2 - 4);
-  gfx->print(T(S_RELEASE_BTN));
+  uiPrint(T(S_RELEASE_BTN));
 
   // WHY the button is dead, ABOVE it and in a colour that can be read.
   //
@@ -1314,21 +1333,21 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   // that is also where the eye is already travelling.
   if (!leftOk) {
     const char *why = fromBox ? T(S_PARTY_FULL) : T(S_REVIVE_EGG);
-    gfx->setTextColor(UI_BAR_WARN);
-    gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(why) * 3, PDET_BTN_Y - 14);
-    gfx->print(why);
+    uiSetColor(UI_BAR_WARN);
+    uiSetSize(1);
+    uiSetCursor(CX - uiWHalf(why), PDET_BTN_Y - 14);
+    uiPrint(why);
   }
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 404);
-  gfx->print(T(S_BACK));
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_BACK)), 404);
+  uiPrint(T(S_BACK));
 
   // Asked before it happens, because nothing gets this creature back: it is not
   // a farewell, it does not join anything, and there is no undo.
   if (releaseConfirm) {
-    char q[40];
-    snprintf(q, sizeof(q), T(S_RELEASE_FMT), m.nick[0] ? m.nick : d.name);
+    char q[64];
+    snprintf(q, sizeof(q), T(S_RELEASE_FMT), m.nick[0] ? m.nick : dexName(m.dex));
     drawConfirmPanel(q, T(S_RELEASE_GONE), nullptr, UI_BAR_BAD,
                      T(S_YES), UI_BAR_BAD, UI_WHITE, T(S_NO), UI_TRACK, UI_INK);
   }
@@ -1530,7 +1549,7 @@ void partyTap(int16_t x, int16_t y) {
     }
     party.replaceAt(i, pet.endedMon);
     snprintf(partyBannerName, sizeof(partyBannerName), "%s",
-             pet.endedMon.nick[0] ? pet.endedMon.nick : DEX_TBL[pet.endedMon.dex].name);
+             pet.endedMon.nick[0] ? pet.endedMon.nick : dexName(pet.endedMon.dex));
     partyBannerUntil = millis() + 3500;
     pet.endedKind = CER_NONE;
     partyPick = false;
@@ -2077,10 +2096,10 @@ void renderStarterSelect() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   const char *t = T(S_CHOOSE_STARTER);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(t) * 6, 68);
-  gfx->print(t);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(t), 68);
+  uiPrint(t);
   for (int i = 0; i < starterCountShown(pet.region); i++) {
     int16_t d = starterOf(pet.region, i);
     const DexEntry &de = DEX_TBL[d];
@@ -2089,10 +2108,10 @@ void renderStarterSelect() {
     gfx->drawRoundRect(70, ry, 326, STARTER_ROW_H, 14, de.accent);
     const uint8_t *th = thumbs.get(d);     // miniatura del inicial (si la SD esta lista)
     if (th) drawThumb(th, 76, ry - 5, 3, false);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(3);
-    gfx->setCursor(178, ry + 24);
-    gfx->print(de.name);
+    uiSetColor(UI_INK);
+    uiSetSize(3);
+    uiSetCursor(178, ry + 24);
+    uiPrint(dexName(d));
   }
   gfx->flush();
 }
@@ -2263,7 +2282,7 @@ void render() {
     const char *msg = (pet.ceremony == CER_FAREWELL) ? T(S_FAREWELL)
                       : (pet.ceremony == CER_RUNAWAY) ? T(S_RUNAWAY)
                                                       : T(S_GOODBYE);
-    drawHeader(d.name, d.accent, msg);
+    drawHeader(dexName(pet.speciesId), d.accent, msg);
     drawCeremony();
     gfx->flush();
     return;
@@ -2279,18 +2298,18 @@ void render() {
       for (auto &c : CRACK2) gfx->fillRect(x + c[0] * s, y + c[1] * s, s, s, INK_K);
     if (pet.eggRarity() >= R_RARO) {
       const char *rar = (pet.eggRarity() == R_LEGENDARIO) ? T(S_EGG_LEGEND) : T(S_EGG_RARE);
-      gfx->setTextColor(pet.eggRarity() == R_LEGENDARIO ? UI_BAR_WARN : 0x4C98);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - strlen(rar) * 6, 316);
-      gfx->print(rar);
+      uiSetColor(pet.eggRarity() == R_LEGENDARIO ? UI_BAR_WARN : 0x4C98);
+      uiSetSize(2);
+      uiSetCursor(CX - uiWHalf(rar), 316);
+      uiPrint(rar);
     }
-    char reg[24];
+    char reg[40];
     snprintf(reg, sizeof(reg), T(S_POKEDEX_FMT), pet.registeredCount(), DEX_COUNT);
     gfx->fillRect(0, 312, 466, 154, gNight ? UI_BG_NIGHT : UI_BG_DAY);
-    gfx->setTextColor(inkColor());
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - strlen(reg) * 6, 344);
-    gfx->print(reg);
+    uiSetColor(inkColor());
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(reg), 344);
+    uiPrint(reg);
 
     // Which generation this egg comes from. It lives HERE rather than in the
     // settings screen because this is the only moment it does anything: the
@@ -2299,8 +2318,8 @@ void render() {
     drawEggRegion();
   } else {
     const DexEntry &d = DEX_TBL[pet.speciesId];
-    char name[28];
-    const char *base = pet.nick[0] ? pet.nick : d.name;
+    char name[56];
+    const char *base = pet.nick[0] ? pet.nick : dexName(pet.speciesId);
     snprintf(name, sizeof(name), T(S_NAME_FMT), pet.shiny ? "*" : "", base, pet.level());
     drawHeader(name, gNight ? UI_INK_NIGHT : d.accent, statusMsg());
     drawStreakBadge();
@@ -2318,10 +2337,10 @@ void render() {
   }
 
   if (pet.sleeping) {
-    gfx->setTextColor(UI_INK_NIGHT);
-    gfx->setTextSize(3);
-    gfx->setCursor(320, 130);
-    gfx->print("Zz");
+    uiSetColor(UI_INK_NIGHT);
+    uiSetSize(3);
+    uiSetCursor(320, 130);
+    uiPrint("Zz");
   }
 
   // selector de comida
@@ -2345,19 +2364,19 @@ void render() {
     } else {
       gfx->fillRoundRect(94, 168, 278, 152, 16, UI_WHITE);
       gfx->drawRoundRect(94, 168, 278, 152, 16, UI_INK);
-      char q[28];
-      snprintf(q, sizeof(q), T(S_RELEASE_FMT), DEX_TBL[pet.speciesId].name);
-      gfx->setTextColor(UI_INK);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - strlen(q) * 6, 196);
-      gfx->print(q);
+      char q[56];
+      snprintf(q, sizeof(q), T(S_RELEASE_FMT), dexName(pet.speciesId));
+      uiSetColor(UI_INK);
+      uiSetSize(2);
+      uiSetCursor(CX - uiWHalf(q), 196);
+      uiPrint(q);
       gfx->fillRoundRect(118, 252, 100, 52, 12, UI_BAR_OK);
-      gfx->setTextColor(UI_WHITE);
-      gfx->setCursor(118 + (100 - (int)strlen(T(S_YES)) * 12) / 2, 270);
-      gfx->print(T(S_YES));
+      uiSetColor(UI_WHITE);
+      uiSetCursor(118 + (100 - uiW(T(S_YES))) / 2, 270);
+      uiPrint(T(S_YES));
       gfx->fillRoundRect(248, 252, 100, 52, 12, UI_BAR_BAD);
-      gfx->setCursor(248 + (100 - (int)strlen(T(S_NO)) * 12) / 2, 270);
-      gfx->print(T(S_NO));
+      uiSetCursor(248 + (100 - uiW(T(S_NO))) / 2, 270);
+      uiPrint(T(S_NO));
     }
   }
 
@@ -2372,14 +2391,14 @@ void render() {
     if (millis() > partyBannerUntil) {
       partyBannerUntil = 0;
     } else {
-      char b[40];
+      char b[64];
       snprintf(b, sizeof(b), T(S_PARTY_JOINED), partyBannerName);
       gfx->fillRoundRect(53, 176, 360, 74, 16, UI_BAR_OK);
       gfx->drawRoundRect(53, 176, 360, 74, 16, UI_INK);
-      gfx->setTextColor(UI_WHITE);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - (int)strlen(b) * 6, 206);
-      gfx->print(b);
+      uiSetColor(UI_WHITE);
+      uiSetSize(2);
+      uiSetCursor(CX - uiWHalf(b), 206);
+      uiPrint(b);
     }
   }
 
@@ -2530,29 +2549,29 @@ void renderSack() {
   // pantalla de resultado
   if (sackOverUntil) {
     if (now > sackOverUntil) { sackOpen = false; return; }
-    char b[20];
+    char b[36];
     snprintf(b, sizeof(b), T(S_HITS_FMT), sackHits);
-    gfx->setTextColor(ink);
-    gfx->setTextSize(4);
-    gfx->setCursor(CX - strlen(b) * 12, 150);
-    gfx->print(b);
-    char g[18];
+    uiSetColor(ink);
+    uiSetSize(4);
+    uiSetCursor(CX - uiWHalf(b), 150);
+    uiPrint(b);
+    char g[32];
     snprintf(g, sizeof(g), T(S_STR_GAIN_FMT), sackGain);
-    gfx->setTextColor(UI_BAR_BAD);
-    gfx->setTextSize(3);
-    gfx->setCursor(CX - strlen(g) * 9, 210);
-    gfx->print(g);
-    gfx->setTextSize(2);
+    uiSetColor(UI_BAR_BAD);
+    uiSetSize(3);
+    uiSetCursor(CX - uiWHalf(g), 210);
+    uiPrint(g);
+    uiSetSize(2);
     if (sackNewHi && sackHits > 0) {
-      gfx->setTextColor(UI_BAR_WARN);
-      gfx->setCursor(CX - strlen(T(S_NEW_RECORD)) * 6, 256);
-      gfx->print(T(S_NEW_RECORD));
+      uiSetColor(UI_BAR_WARN);
+      uiSetCursor(CX - uiWHalf(T(S_NEW_RECORD)), 256);
+      uiPrint(T(S_NEW_RECORD));
     } else {
-      char r[18];
+      char r[32];
       snprintf(r, sizeof(r), T(S_RECORD_FMT), pet.strHi);
-      gfx->setTextColor(ink);
-      gfx->setCursor(CX - strlen(r) * 6, 256);
-      gfx->print(r);
+      uiSetColor(ink);
+      uiSetCursor(CX - uiWHalf(r), 256);
+      uiPrint(r);
     }
     gfx->flush();
     return;
@@ -2582,14 +2601,14 @@ void renderSack() {
   // contador de golpes
   char buf[8];
   snprintf(buf, sizeof(buf), "%u", sackHits);
-  gfx->setTextColor(ink);
-  gfx->setTextSize(6);
-  gfx->setCursor(CX - strlen(buf) * 18, 268);
-  gfx->print(buf);
+  uiSetColor(ink);
+  uiSetSize(6);
+  uiSetCursor(CX - uiWHalf(buf), 268);
+  uiPrint(buf);
 
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_HIT_FAST)) * 6, 322);
-  gfx->print(T(S_HIT_FAST));
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_HIT_FAST)), 322);
+  uiPrint(T(S_HIT_FAST));
 
   // barra de tiempo
   uint32_t left = sackUntil - now;
@@ -2633,28 +2652,28 @@ void renderGame() {
       gameOpen = false;
       return;
     }
-    char buf[22];
+    char buf[36];
     snprintf(buf, sizeof(buf), T(S_SCORE_FMT), gameScore);
-    gfx->setTextColor(ink);
-    gfx->setTextSize(4);
-    gfx->setCursor(CX - strlen(buf) * 12, 160);
-    gfx->print(buf);
-    gfx->setTextSize(2);
+    uiSetColor(ink);
+    uiSetSize(4);
+    uiSetCursor(CX - uiWHalf(buf), 160);
+    uiPrint(buf);
+    uiSetSize(2);
     if (gameNewHi && gameScore > 0) {
-      gfx->setTextColor(UI_BAR_WARN);
-      gfx->setCursor(CX - strlen(T(S_NEW_RECORD)) * 6, 214);
-      gfx->print(T(S_NEW_RECORD));
+      uiSetColor(UI_BAR_WARN);
+      uiSetCursor(CX - uiWHalf(T(S_NEW_RECORD)), 214);
+      uiPrint(T(S_NEW_RECORD));
     } else {
-      char rec[20];
+      char rec[32];
       snprintf(rec, sizeof(rec), T(S_RECORD_FMT), pet.gameHi);
-      gfx->setTextColor(ink);
-      gfx->setCursor(CX - strlen(rec) * 6, 214);
-      gfx->print(rec);
+      uiSetColor(ink);
+      uiSetCursor(CX - uiWHalf(rec), 214);
+      uiPrint(rec);
     }
     const char *msg = gameScore >= 10 ? T(S_GREAT_JOY) : T(S_PLUS_JOY);
-    gfx->setTextColor(ink);
-    gfx->setCursor(CX - strlen(msg) * 6, 250);
-    gfx->print(msg);
+    uiSetColor(ink);
+    uiSetCursor(CX - uiWHalf(msg), 250);
+    uiPrint(msg);
     gfx->flush();
     return;
   }
@@ -2665,15 +2684,15 @@ void renderGame() {
   // marcador, record y vidas
   char buf[8];
   snprintf(buf, sizeof(buf), "%u", gameScore);
-  gfx->setTextColor(ink);
-  gfx->setTextSize(4);
-  gfx->setCursor(CX - strlen(buf) * 12, 30);
-  gfx->print(buf);
-  char rec[12];
+  uiSetColor(ink);
+  uiSetSize(4);
+  uiSetCursor(CX - uiWHalf(buf), 30);
+  uiPrint(buf);
+  char rec[32];
   snprintf(rec, sizeof(rec), T(S_REC_FMT), pet.gameHi);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(rec) * 6, 76);
-  gfx->print(rec);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(rec), 76);
+  uiPrint(rec);
   for (int i = 0; i < 3; i++) {
     if (i < 3 - gameMisses) gfx->fillCircle(180 + i * 28, 104, 6, UI_BAR_BAD);
     else gfx->drawCircle(180 + i * 28, 104, 6, UI_TRACK);
@@ -2732,10 +2751,10 @@ void renderGame() {
 #define IV_NONE 0xFF
 void drawCardStat(int y, const char *label, uint16_t val, uint16_t maxBar,
                   uint16_t color, uint8_t iv) {
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(70, y);
-  gfx->print(label);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(70, y);
+  uiPrint(label);
   // The bar used to start at 112, which leaves 42px for a label drawn at size 2
   // -- three characters. BOND (EN), LIEN (FR) and LACO (PT) are four, so the
   // label ran under the bar. 132 fits five, with the bar narrowed to keep the
@@ -2747,15 +2766,15 @@ void drawCardStat(int y, const char *label, uint16_t val, uint16_t maxBar,
   if (fw > 2) gfx->fillRoundRect(132, y + 2, fw, 11, 3, color);
   char num[8];
   snprintf(num, sizeof(num), "%u", val);
-  gfx->setCursor(272, y);
-  gfx->print(num);
+  uiSetCursor(272, y);
+  uiPrint(num);
   if (iv != IV_NONE) {
     char b[10];
     snprintf(b, sizeof(b), T(S_IV_FMT), iv);
     // un IV perfecto se resalta: es el golpe de suerte que el jugador busca
-    gfx->setTextColor(iv >= 31 ? UI_BAR_WARN : UI_TRACK);
-    gfx->setCursor(344, y);
-    gfx->print(b);
+    uiSetColor(iv >= 31 ? UI_BAR_WARN : UI_TRACK);
+    uiSetCursor(344, y);
+    uiPrint(b);
   }
 }
 
@@ -2781,10 +2800,10 @@ void applyClock() {
 void drawClockBtn(int x, int y, const char *l) {
   gfx->fillRoundRect(x, y, 58, 58, 12, UI_WHITE);
   gfx->drawRoundRect(x, y, 58, 58, 12, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(4);
-  gfx->setCursor(x + 17, y + 15);
-  gfx->print(l);
+  uiSetColor(UI_INK);
+  uiSetSize(4);
+  uiSetCursor(x + 17, y + 15);
+  uiPrint(l);
 }
 
 // pildoras de idioma centradas en y; rellena la activa
@@ -2797,42 +2816,42 @@ void drawClockBtn(int x, int y, const char *l) {
 #define VOL_MINUS_X 146
 #define VOL_PLUS_X 276
 #define VOL_BTN_W 48
-static const char *const LANG_CODES[LANG_COUNT] = { "ES", "EN", "FR", "DE", "IT", "PT" };
+static const char *const LANG_CODES[LANG_COUNT] = { "ES", "EN", "FR", "DE", "IT", "PT", "繁中" };
 
 void renderClock() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(T(S_SET_TIME)) * 9, 44);
-  gfx->print(T(S_SET_TIME));
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(T(S_SET_TIME)), 44);
+  uiPrint(T(S_SET_TIME));
 
   char t[8];
   snprintf(t, sizeof(t), "%02d:%02d", clockH, clockM);
-  gfx->setTextSize(7);
-  gfx->setCursor(CX - 105, 108);
-  gfx->print(t);
+  uiSetSize(7);
+  uiSetCursor(CX - 105, 108);
+  uiPrint(t);
 
   drawClockBtn(104, 190, "-");  // hora -
   drawClockBtn(170, 190, "+");  // hora +
   drawClockBtn(252, 190, "-");  // min -
   drawClockBtn(318, 190, "+");  // min +
-  gfx->setTextSize(2);
-  gfx->setTextColor(UI_TRACK);
-  gfx->setCursor(120, 256);
-  gfx->print(T(S_HOUR));
-  gfx->setCursor(276, 256);
-  gfx->print(T(S_MIN));
+  uiSetSize(2);
+  uiSetColor(UI_TRACK);
+  uiSetCursor(166 - uiWHalf(T(S_HOUR)), 256);
+  uiPrint(T(S_HOUR));
+  uiSetCursor(314 - uiWHalf(T(S_MIN)), 256);
+  uiPrint(T(S_MIN));
 
   // interruptor de sonido (izquierda de la fila de idioma)
   bool snd = audioEnabled();
   const char *sl = snd ? T(S_SND_ON) : T(S_SND_OFF);
   gfx->fillRoundRect(34, LANG_PILL_Y, 96, LANG_PILL_H, 8, snd ? UI_BAR_OK : UI_WHITE);
   gfx->drawRoundRect(34, LANG_PILL_Y, 96, LANG_PILL_H, 8, UI_INK);
-  gfx->setTextColor(snd ? UI_BG_DAY : UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(34 + (96 - (int)strlen(sl) * 12) / 2, LANG_PILL_Y + 8);
-  gfx->print(sl);
+  uiSetColor(snd ? UI_BG_DAY : UI_INK);
+  uiSetSize(2);
+  uiSetCursor(34 + (96 - uiW(sl)) / 2, LANG_PILL_Y + 8);
+  uiPrint(sl);
 
   // volume: a level, not a toggle. The sound switch beside it is still the
   // master -- this is how loud it is when it is on, and 0 is silent.
@@ -2844,17 +2863,17 @@ void renderClock() {
       gfx->fillRoundRect(bx, LANG_PILL_Y, VOL_BTN_W, LANG_PILL_H, 8,
                          live ? UI_WHITE : UI_TRACK);
       gfx->drawRoundRect(bx, LANG_PILL_Y, VOL_BTN_W, LANG_PILL_H, 8, UI_INK);
-      gfx->setTextColor(live ? UI_INK : 0x8410);
-      gfx->setTextSize(2);
-      gfx->setCursor(bx + VOL_BTN_W / 2 - 6, LANG_PILL_Y + 8);
-      gfx->print(i ? "+" : "-");
+      uiSetColor(live ? UI_INK : 0x8410);
+      uiSetSize(2);
+      uiSetCursor(bx + VOL_BTN_W / 2 - 6, LANG_PILL_Y + 8);
+      uiPrint(i ? "+" : "-");
     }
-    char vl[12];
+    char vl[24];
     snprintf(vl, sizeof(vl), T(S_VOL_FMT), v);
-    gfx->setTextColor(v ? UI_INK : UI_TRACK);
-    gfx->setTextSize(1);
-    gfx->setCursor(210 + (56 - (int)strlen(vl) * 6) / 2, LANG_PILL_Y + 4);
-    gfx->print(vl);
+    uiSetColor(v ? UI_INK : UI_TRACK);
+    uiSetSize(1);
+    uiSetCursor(210 + (56 - uiW(vl)) / 2, LANG_PILL_Y + 4);
+    uiPrint(vl);
     // a small bar under the number, so the level reads at a glance
     gfx->fillRoundRect(210, LANG_PILL_Y + 18, 56, 8, 3, UI_TRACK);
     if (v) gfx->fillRoundRect(210, LANG_PILL_Y + 18, 56 * v / 10, 8, 3, UI_BAR_OK);
@@ -2863,30 +2882,30 @@ void renderClock() {
   // selector de idioma: una pildora que cicla los 6 idiomas al tocar
   gfx->fillRoundRect(LANG_PILL_X, LANG_PILL_Y, LANG_PILL_W, LANG_PILL_H, 8, UI_WHITE);
   gfx->drawRoundRect(LANG_PILL_X, LANG_PILL_Y, LANG_PILL_W, LANG_PILL_H, 8, UI_INK);
-  char lp[10];
+  char lp[16];
   snprintf(lp, sizeof(lp), "%s >", LANG_CODES[gLang]);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(LANG_PILL_X + (LANG_PILL_W - (int)strlen(lp) * 12) / 2, LANG_PILL_Y + 8);
-  gfx->print(lp);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(LANG_PILL_X + (LANG_PILL_W - uiW(lp)) / 2, LANG_PILL_Y + 8);
+  uiPrint(lp);
 
   gfx->fillRoundRect(133, 340, 200, 48, 14, UI_BAR_OK);
-  gfx->setTextColor(UI_BG_DAY);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - 18, 352);
-  gfx->print("OK");
+  uiSetColor(UI_BG_DAY);
+  uiSetSize(3);
+  uiSetCursor(CX - 18, 352);
+  uiPrint("OK");
 
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_CLOCK_CANCEL)) * 6, 410);
-  gfx->print(T(S_CLOCK_CANCEL));
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_CLOCK_CANCEL)), 410);
+  uiPrint(T(S_CLOCK_CANCEL));
 
   // version del firmware (discreta, abajo del todo)
   char ver[20];
   snprintf(ver, sizeof(ver), "TamaPoke v%s", FW_VERSION);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(ver) * 3, 436);
-  gfx->print(ver);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(ver), 436);
+  uiPrint(ver);
   gfx->flush();
 }
 
@@ -2931,16 +2950,16 @@ void drawStreakBadge() {
   gfx->fillTriangle(x + 8, y + 7, x + 4, y + 17, x + 12, y + 17, UI_BAR_WARN);
   char s[6];
   snprintf(s, sizeof(s), "%u", pet.streak);
-  gfx->setTextColor(inkColor());
-  gfx->setTextSize(2);
-  gfx->setCursor(x + 22, y + 2);
-  gfx->print(s);
+  uiSetColor(inkColor());
+  uiSetSize(2);
+  uiSetCursor(x + 22, y + 2);
+  uiPrint(s);
 }
 
 // banner temporal: medalla nueva o hito de racha
 void drawCelebration() {
   const char *l1 = nullptr, *l2 = nullptr;
-  char buf[20];
+  char buf[36];
   if (pet.showMedal()) {
     for (int i = 0; i < MED_COUNT; i++)
       if (pet.newMedal & (1 << i)) { l2 = medalName(i); break; }
@@ -2953,13 +2972,13 @@ void drawCelebration() {
   if (!l1) return;
   gfx->fillRoundRect(73, 150, 320, 96, 16, UI_BAR_WARN);
   gfx->drawRoundRect(73, 150, 320, 96, 16, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(l1) * 9, 176);
-  gfx->print(l1);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(l2) * 6, 212);
-  gfx->print(l2);
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(l1), 176);
+  uiPrint(l1);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(l2), 212);
+  uiPrint(l2);
 }
 
 // medallas en la ficha: badge con etiqueta, color si conseguida
@@ -2967,31 +2986,34 @@ void drawMedalBadge(int x, int y, int i) {
   bool got = pet.hasMedal(1 << i);
   gfx->fillRoundRect(x, y, 100, 24, 6, got ? UI_BAR_OK : UI_TRACK);
   if (!got) gfx->drawRoundRect(x, y, 100, 24, 6, UI_TRACK);
-  gfx->setTextColor(got ? UI_BG_DAY : 0x9492);
-  gfx->setTextSize(2);
-  gfx->setCursor(x + (100 - (int)strlen(medalLabel(i)) * 12) / 2, y + 5);
-  gfx->print(medalLabel(i));
+  uiSetColor(got ? UI_BG_DAY : 0x9492);
+  uiSetSize(2);
+  uiSetCursor(x + (100 - uiW(medalLabel(i))) / 2, y + 5);
+  uiPrint(medalLabel(i));
 }
 
 // pagina 0: perfil (retrato grande, identidad, racha, vinculo, baya)
 void renderCardProfile() {
   const DexEntry &d = DEX_TBL[pet.speciesId];
-  const char *nm = pet.nick[0] ? pet.nick : d.name;
-  char head[26];
+  const char *nm = pet.nick[0] ? pet.nick : dexName(pet.speciesId);
+  char head[56];
   snprintf(head, sizeof(head), T(S_NAME_FMT), pet.shiny ? "*" : "", nm, pet.level());
-  gfx->setTextColor(d.accent);
+  uiSetColor(d.accent);
   // auto-encoge: a tamano 3 los nombres largos no caben en la franja estrecha de
   // arriba de la pantalla redonda, asi que se cortaban por el borde
-  int hlen = strlen(head);
-  int hts = (hlen <= 11) ? 3 : 2;
-  gfx->setTextSize(hts);
-  gfx->setCursor(CX - hlen * (hts == 3 ? 9 : 6), hts == 3 ? 34 : 40);
-  gfx->print(head);
+  int hts = (uiTextWidth(head, 3) <= 216) ? 3 : 2;
+  uiSetSize(hts);
+  uiSetCursor(CX - uiTextWidth(head, hts) / 2, hts == 3 ? 34 : 40);
+  uiPrint(head);
   if (pet.nick[0]) {  // especie real bajo el apodo
-    gfx->setTextColor(UI_TRACK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (strlen(d.name) + 2) * 6, 64);
-    gfx->printf("(%s)", d.name);
+    uiSetColor(UI_TRACK);
+    uiSetSize(2);
+    {
+      char sp[40];
+      snprintf(sp, sizeof(sp), "(%s)", dexName(pet.speciesId));
+      uiSetCursor(CX - uiWHalf(sp), 64);
+      uiPrint(sp);
+    }
   }
 
   // retrato grande animado
@@ -3001,12 +3023,12 @@ void renderCardProfile() {
   int sx = 138, sy = 224;
   gfx->fillTriangle(sx + 8, sy, sx + 1, sy + 18, sx + 15, sy + 18, UI_BAR_BAD);
   gfx->fillTriangle(sx + 8, sy + 7, sx + 4, sy + 18, sx + 12, sy + 18, UI_BAR_WARN);
-  char rl[30];
+  char rl[48];
   snprintf(rl, sizeof(rl), T(S_STREAK_FMT), pet.streak, pet.bestStreak);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(sx + 24, sy + 2);
-  gfx->print(rl);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(sx + 24, sy + 2);
+  uiPrint(rl);
 
   drawCardStat(258, T(S_VIN), pet.bond, 100, C565(0xd4, 0x52, 0x7e), IV_NONE);
 
@@ -3014,25 +3036,25 @@ void renderCardProfile() {
                       : pet.lovesBerry(0) ? T(S_BERRY_RED)
                       : pet.lovesBerry(1) ? T(S_BERRY_BLUE)
                                           : T(S_BERRY_GREEN);
-  char info[40];
+  char info[64];
   snprintf(info, sizeof(info), T(S_INFO_FMT), berry,
            (unsigned long)(pet.ageMinutes / 1440));
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(info) * 6, 296);
-  gfx->print(info);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(info), 296);
+  uiPrint(info);
 
-  gfx->setTextColor(UI_TRACK);
-  gfx->setCursor(CX - strlen(T(S_RENAME_HINT)) * 6, 332);
-  gfx->print(T(S_RENAME_HINT));
+  uiSetColor(UI_TRACK);
+  uiSetCursor(CX - uiWHalf(T(S_RENAME_HINT)), 332);
+  uiPrint(T(S_RENAME_HINT));
 }
 
 // pagina 1: combate (4 barras + boton de entrenar)
 void renderCardStats() {
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(T(S_BATTLE)) * 9, 44);
-  gfx->print(T(S_BATTLE));
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(T(S_BATTLE)), 44);
+  uiPrint(T(S_BATTLE));
 
   // typing, in the accent colour of the species (English in every language,
   // same as the species names themselves)
@@ -3040,10 +3062,10 @@ void renderCardStats() {
   char ty[24];
   if (de.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeName(de.type1));
   else snprintf(ty, sizeof(ty), "%s/%s", typeName(de.type1), typeName(de.type2));
-  gfx->setTextColor(de.accent);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(ty) * 6, 76);
-  gfx->print(ty);
+  uiSetColor(de.accent);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(ty), 76);
+  uiPrint(ty);
 
   // 360 de tope de barra: a nivel 73 (fin de ciclo) el stat mas alto de toda
   // la dex es la vitalidad de CHANSEY (355). El 260 anterior ya se desbordaba.
@@ -3062,12 +3084,12 @@ void renderCardStats() {
 // reads on it. Returns its width so a caller can lay out beside it.
 int drawTypeChip(int x, int y, uint8_t type) {
   const char *nm = typeName(type);
-  int w = (int)strlen(nm) * 6 + 10;
+  int w = uiTextWidth(nm, 1) + 10;
   gfx->fillRoundRect(x, y, w, 15, 4, typeColor(type));
-  gfx->setTextSize(1);
-  gfx->setTextColor(typeColorIsLight(type) ? UI_INK : UI_WHITE);
-  gfx->setCursor(x + 5, y + 4);
-  gfx->print(nm);
+  uiSetSize(1);
+  uiSetColor(typeColorIsLight(type) ? UI_INK : UI_WHITE);
+  uiSetCursor(x + 5, y + 4);
+  uiPrint(nm);
   return w;
 }
 
@@ -3075,17 +3097,17 @@ void drawMoveRow(int y, uint8_t mv, bool highlight, int16_t dex) {
   gfx->fillRoundRect(70, y, 326, 50, 12, highlight ? UI_BAR_WARN : UI_BG_DAY);
   gfx->drawRoundRect(70, y, 326, 50, 12, UI_INK);
   if (!mv) {
-    gfx->setTextColor(UI_TRACK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(T(S_MOVE_EMPTY)) * 6, y + 17);
-    gfx->print(T(S_MOVE_EMPTY));
+    uiSetColor(UI_TRACK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(T(S_MOVE_EMPTY)), y + 17);
+    uiPrint(T(S_MOVE_EMPTY));
     return;
   }
   const MoveEntry &m = MOVE_TBL[mv];
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(82, y + 8);
-  gfx->print(m.name);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(82, y + 8);
+  uiPrint(m.name);
   // There is no per-type palette (DexEntry.accent is per species), and inventing
   // one by hand would duplicate what gen_dex.py generates. Colouring same-type
   // moves in the species accent is more useful anyway: STAB is a 1.5x damage
@@ -3096,31 +3118,31 @@ void drawMoveRow(int y, uint8_t mv, bool highlight, int16_t dex) {
   bool stab = hasStab(dex, m.type) && m.cat != MC_STATUS;
   int cw = drawTypeChip(82, y + 29, m.type);
   if (stab) {
-    gfx->setTextColor(DEX_TBL[dex].accent);
-    gfx->setTextSize(1);
-    gfx->setCursor(82 + cw + 6, y + 33);
-    gfx->print("STAB");
+    uiSetColor(DEX_TBL[dex].accent);
+    uiSetSize(1);
+    uiSetCursor(82 + cw + 6, y + 33);
+    uiPrint("STAB");
   }
   char pw[16];
   if (m.cat == MC_STATUS) snprintf(pw, sizeof(pw), "%s", T(S_MOVE_STATUS));
   else snprintf(pw, sizeof(pw), T(S_MOVE_PWR), m.power);
-  gfx->setTextColor(stab ? DEX_TBL[dex].accent : UI_INK);
-  gfx->setTextSize(1);
-  gfx->setCursor(384 - (int)strlen(pw) * 6, y + 33);
-  gfx->print(pw);
+  uiSetColor(stab ? DEX_TBL[dex].accent : UI_INK);
+  uiSetSize(1);
+  uiSetCursor(384 - uiW(pw), y + 33);
+  uiPrint(pw);
 }
 
 // card page 4: the four known moves. Tapping a slot opens the picker.
 void renderCardMoves() {
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(T(S_MOVES)) * 9, 44);
-  gfx->print(T(S_MOVES));
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(T(S_MOVES)), 44);
+  uiPrint(T(S_MOVES));
   for (int i = 0; i < MOVE_SLOTS; i++) drawMoveRow(MOVE_ROW_Y(i), pet.moves[i], false, pet.speciesId);
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(T(S_MOVE_TAP)) * 3, 340);
-  gfx->print(T(S_MOVE_TAP));
+  uiSetColor(UI_TRACK);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(T(S_MOVE_TAP)), 340);
+  uiPrint(T(S_MOVE_TAP));
 }
 
 // Every move the species can learn by this level, so a slot can be swapped for
@@ -3164,10 +3186,10 @@ int16_t pickTargetDex() {
 void renderMovePick() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_MOVE_PICK)) * 6, 40);
-  gfx->print(T(S_MOVE_PICK));
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_MOVE_PICK)), 40);
+  uiPrint(T(S_MOVE_PICK));
 
   uint8_t all[64];
   uint8_t n = learnableList(all, sizeof(all));
@@ -3184,10 +3206,10 @@ void renderMovePick() {
     if (i == movePickPage) gfx->fillCircle(CX - (pages - 1) * 13 + i * 26, 380, 5, UI_INK);
     else gfx->drawCircle(CX - (pages - 1) * 13 + i * 26, 380, 4, UI_INK);
   }
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 402);
-  gfx->print(T(S_BACK));
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_BACK)), 402);
+  uiPrint(T(S_BACK));
   gfx->flush();
 }
 
@@ -3268,9 +3290,9 @@ static void btlNarrate(const Combatant &actor, const Combatant &target, const Tu
   if (lg.skipped) return;
   btlSfxFor(lg);
   if (lg.hurtSelf) { btlSay(T(S_BTL_HURTSELF)); return; }
-  if (lg.charged) { btlSay(T(S_BTL_USED), actor.name, MOVE_TBL[lg.move].name); return; }
-  if (lg.move) btlSay(T(S_BTL_USED), actor.name, MOVE_TBL[lg.move].name);
-  if (lg.missed) { btlSay(T(S_BTL_MISS), actor.name); return; }
+  if (lg.charged) { btlSay(T(S_BTL_USED), dispCombatantName(actor), MOVE_TBL[lg.move].name); return; }
+  if (lg.move) btlSay(T(S_BTL_USED), dispCombatantName(actor), MOVE_TBL[lg.move].name);
+  if (lg.missed) { btlSay(T(S_BTL_MISS), dispCombatantName(actor)); return; }
   if (lg.immune) { btlSay(T(S_BTL_IMMUNE)); return; }
   if (lg.crit) btlSay(T(S_BTL_CRIT));
   if (lg.damage && lg.effPct > 100) btlSay(T(S_BTL_SUPER));
@@ -3278,9 +3300,9 @@ static void btlNarrate(const Combatant &actor, const Combatant &target, const Tu
   if (lg.inflicted) {
     static const StrId AIL_STR[] = { S_AIL_PARA, S_AIL_PARA, S_AIL_BURN, S_AIL_POISON,
                                      S_AIL_SLEEP, S_AIL_FREEZE, S_AIL_CONFUSE };
-    if (lg.inflicted < 7) btlSay(T(S_BTL_STATUS), target.name, T(AIL_STR[lg.inflicted]));
+    if (lg.inflicted < 7) btlSay(T(S_BTL_STATUS), dispCombatantName(target), T(AIL_STR[lg.inflicted]));
   }
-  if (lg.targetFainted) btlSay(T(S_BTL_FAINT), target.name);
+  if (lg.targetFainted) btlSay(T(S_BTL_FAINT), dispCombatantName(target));
 }
 
 // Builds one opponent through Pet, so it gets the same stat formula and the
@@ -3468,17 +3490,17 @@ static void btlApplyResult() {
   btlFoe.ailment = r.hostAil;
 
   btlMsgCount = 0;
-  if (r.hostMove) btlSay(T(S_BTL_USED), btlFoe.name, MOVE_TBL[r.hostMove].name);
-  if (r.guestMove) btlSay(T(S_BTL_USED), btlYou.name, MOVE_TBL[r.guestMove].name);
+  if (r.hostMove) btlSay(T(S_BTL_USED), dispCombatantName(btlFoe), MOVE_TBL[r.hostMove].name);
+  if (r.guestMove) btlSay(T(S_BTL_USED), dispCombatantName(btlYou), MOVE_TBL[r.guestMove].name);
   if (r.guestDmg) { btlHitUntil[0] = now + BTL_HIT_MS; sfxPlay(SFX_HIT); }
   if (r.hostDmg) { btlHitUntil[1] = now + BTL_HIT_MS; sfxPlay(SFX_HIT); }
   if (btlYou.fainted()) {
     btlFaintUntil[0] = now + BTL_FAINT_MS;
-    btlSay(T(S_BTL_FAINT), btlYou.name);
+    btlSay(T(S_BTL_FAINT), dispCombatantName(btlYou));
   }
   if (btlFoe.fainted()) {
     btlFaintUntil[1] = now + BTL_FAINT_MS;
-    btlSay(T(S_BTL_FAINT), btlFoe.name);
+    btlSay(T(S_BTL_FAINT), dispCombatantName(btlFoe));
   }
 }
 
@@ -3558,7 +3580,7 @@ static void btlResolve(uint8_t yourMove) {
         btlSyncSprite(1, btlFoe);
         btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
         btlEnterUntil[1] = now + BTL_ENTER_MS;
-        btlSay(T(S_BTL_SENDS), lan.peerName, btlFoe.name);
+        btlSay(T(S_BTL_SENDS), lan.peerName, dispCombatantName(btlFoe));
         foeSwitched = true;
       }
       foeMove = 0;
@@ -3661,29 +3683,29 @@ static void btlSide(int tx, int ty, int sx, int sy, const Combatant &c, uint8_t 
   int ph = (who == 0) ? 54 : 40;
   gfx->fillRoundRect(tx - 8, ty - 8, 158, ph, 8, UI_BG_DAY);
   gfx->drawRoundRect(tx - 8, ty - 8, 158, ph, 8, UI_INK);
-  char l[28];
-  snprintf(l, sizeof(l), "%s Lv.%u", c.name, c.level);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(1);
-  gfx->setCursor(tx, ty);
-  gfx->print(l);
-  gfx->setTextColor(UI_BAR_WARN);
-  gfx->setCursor(tx, ty + 14);
-  gfx->print("HP");
+  char l[56];
+  snprintf(l, sizeof(l), "%s Lv.%u", dispCombatantName(c), c.level);
+  uiSetColor(UI_INK);
+  uiSetSize(1);
+  uiSetCursor(tx, ty);
+  uiPrint(l);
+  uiSetColor(UI_BAR_WARN);
+  uiSetCursor(tx, ty + 14);
+  uiPrint("HP");
   btlHpBar(tx + 18, ty + 12, 122, c, btlHpShown[who]);
   if (who == 0) {                 // your own numbers, as the games do
     char hp[16];
     snprintf(hp, sizeof(hp), "%u/%u", btlHpShown[who], c.maxHp);
-    gfx->setTextColor(UI_INK);
-    gfx->setCursor(tx + 140 - (int)strlen(hp) * 6, ty + 28);
-    gfx->print(hp);
+    uiSetColor(UI_INK);
+    uiSetCursor(tx + 140 - uiW(hp), ty + 28);
+    uiPrint(hp);
   }
   if (c.ailment != AIL_NONE) {   // a status is the thing you most need to see
     static const StrId AIL_STR[] = { S_AIL_PARA, S_AIL_PARA, S_AIL_BURN, S_AIL_POISON,
                                      S_AIL_SLEEP, S_AIL_FREEZE, S_AIL_CONFUSE };
-    gfx->setTextColor(UI_BAR_BAD);
-    gfx->setCursor(tx + 18, ty + 28);
-    gfx->print(T(AIL_STR[c.ailment]));
+    uiSetColor(UI_BAR_BAD);
+    uiSetCursor(tx + 18, ty + 28);
+    uiPrint(T(AIL_STR[c.ailment]));
   }
   // a platform under each creature, so they stand in the scene rather than
   // floating over it
@@ -3753,17 +3775,17 @@ void renderWin() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
 
-  gfx->setTextColor(UI_BAR_WARN);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(T(S_BTL_WIN)) * 9, 54);
-  gfx->print(T(S_BTL_WIN));
+  uiSetColor(UI_BAR_WARN);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(T(S_BTL_WIN)), 54);
+  uiPrint(T(S_BTL_WIN));
 
-  char l[40];
+  char l[64];
   snprintf(l, sizeof(l), T(S_BTL_BEAT), t.name);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(l) * 6, 96);
-  gfx->print(l);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(l), 96);
+  uiPrint(l);
 
   // the badge, large, with the hard-mode halo if that is how it was won
   if (btlTrainer < TRAINER_GYMS) {
@@ -3789,44 +3811,44 @@ void renderWin() {
       gfx->drawCircle(CX, by, 26, UI_INK);
       char n[4];
       snprintf(n, sizeof(n), "%u", (unsigned)(btlTrainer + 1));
-      gfx->setTextSize(3);
-      gfx->setTextColor(typeColorIsLight(tr.type) ? UI_INK : UI_WHITE);
-      gfx->setCursor(CX - (int)strlen(n) * 9, by - 11);
-      gfx->print(n);
+      uiSetSize(3);
+      uiSetColor(typeColorIsLight(tr.type) ? UI_INK : UI_WHITE);
+      uiSetCursor(CX - uiWHalf(n), by - 11);
+      uiPrint(n);
     }
     if (btlNewBadge) {
-      gfx->setTextColor(UI_BAR_OK);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - strlen(T(S_BTL_NEWBADGE)) * 6, 286);
-      gfx->print(T(S_BTL_NEWBADGE));
+      uiSetColor(UI_BAR_OK);
+      uiSetSize(2);
+      uiSetCursor(CX - uiWHalf(T(S_BTL_NEWBADGE)), 286);
+      uiPrint(T(S_BTL_NEWBADGE));
     }
   }
   snprintf(l, sizeof(l), T(S_BADGES_FMT), pet.badgeCountIn(btlRegion, btlHard));
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(l) * 6, 316);
-  gfx->print(l);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(l), 316);
+  uiPrint(l);
 
   // what the win was worth beyond the badge
   if (btlTrainGain) {
     static const StrId NAMES[3] = { S_TR_ATK, S_TR_DEF, S_TR_SPE };
     snprintf(l, sizeof(l), T(S_WIN_TRAIN_FMT),
              T(NAMES[btlTrainWhich % 3]), btlTrainGain);
-    gfx->setTextColor(UI_BAR_OK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(l) * 6, 344);
-    gfx->print(l);
+    uiSetColor(UI_BAR_OK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(l), 344);
+    uiPrint(l);
   } else if (btlPetIn && btlTrainer >= 0) {
-    gfx->setTextColor(UI_TRACK);
-    gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(T(S_WIN_MAXED)) * 3, 348);
-    gfx->print(T(S_WIN_MAXED));
+    uiSetColor(UI_TRACK);
+    uiSetSize(1);
+    uiSetCursor(CX - uiWHalf(T(S_WIN_MAXED)), 348);
+    uiPrint(T(S_WIN_MAXED));
   }
 
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 380);
-  gfx->print(T(S_BACK));
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_BACK)), 380);
+  uiPrint(T(S_BACK));
   gfx->flush();
 }
 
@@ -3853,23 +3875,23 @@ void renderBattle() {
   if (lanWait && !btlMsgCount) {
     gfx->fillRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H * 2 + 8, 12, UI_WHITE);
     gfx->drawRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H * 2 + 8, 12, UI_INK);
-    gfx->setTextColor(UI_TRACK);
-    gfx->setTextSize(1);
+    uiSetColor(UI_TRACK);
+    uiSetSize(1);
     const char *w = T(S_LAN_WAITFOE);
-    gfx->setCursor(CX - (int)strlen(w) * 3, BTL_GRID_Y + 40);
-    gfx->print(w);
+    uiSetCursor(CX - uiWHalf(w), BTL_GRID_Y + 40);
+    uiPrint(w);
   } else if (btlMsgCount) {            // narration takes over the menu area
     gfx->fillRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H * 2 + 8, 12, UI_WHITE);
     gfx->drawRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H * 2 + 8, 12, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(1);
+    uiSetColor(UI_INK);
+    uiSetSize(1);
     for (uint8_t i = 0; i < btlMsgCount && i < 4; i++) {
-      gfx->setCursor(CX - (int)strlen(btlMsg[i]) * 3, BTL_GRID_Y + 14 + i * 18);
-      gfx->print(btlMsg[i]);
+      uiSetCursor(CX - uiWHalf(btlMsg[i]), BTL_GRID_Y + 14 + i * 18);
+      uiPrint(btlMsg[i]);
     }
-    gfx->setTextColor(UI_TRACK);
-    gfx->setCursor(CX - 30, BTL_GRID_Y + 84);
-    gfx->print("tap...");
+    uiSetColor(UI_TRACK);
+    uiSetCursor(CX - 30, BTL_GRID_Y + 84);
+    uiPrint("tap...");
   } else if (btlMenu == 0) {
     // FIGHT across the top, then POKEMON and RUN side by side. Three full-width
     // rows do not fit: the panel is round, and at that depth the chord is only
@@ -3877,19 +3899,19 @@ void renderBattle() {
     // padded hit areas -- which is what made POKEMON hard to press before.
     gfx->fillRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H, 10, UI_BG_DAY);
     gfx->drawRoundRect(BTL_GRID_X, BTL_GRID_Y, 328, BTL_CELL_H, 10, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(T(S_FIGHT)) * 6, BTL_GRID_Y + 14);
-    gfx->print(T(S_FIGHT));
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(T(S_FIGHT)), BTL_GRID_Y + 14);
+    uiPrint(T(S_FIGHT));
     const char *low[2] = { T(S_BTL_SWITCH), T(S_BTL_RUN) };
     for (int i = 0; i < 2; i++) {
       int x = BTL_CELL_X(i + 2), y = BTL_CELL_Y(i + 2);
       gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, UI_TRACK);
       gfx->drawRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, UI_INK);
-      gfx->setTextColor(UI_INK);
-      gfx->setTextSize(2);
-      gfx->setCursor(x + (BTL_CELL_W - (int)strlen(low[i]) * 12) / 2, y + 14);
-      gfx->print(low[i]);
+      uiSetColor(UI_INK);
+      uiSetSize(2);
+      uiSetCursor(x + (BTL_CELL_W - uiW(low[i])) / 2, y + 14);
+      uiPrint(low[i]);
     }
   } else if (btlMenu == 2) {
     drawBtlBack();
@@ -3900,14 +3922,14 @@ void renderBattle() {
       bool usable = (i != btlSquadAt) && !m.fainted();
       gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, usable ? UI_BG_DAY : UI_TRACK);
       gfx->drawRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, usable ? UI_INK : 0x8410);
-      gfx->setTextColor(usable ? UI_INK : 0x8410);
-      gfx->setTextSize(1);
-      gfx->setCursor(x + 10, y + 10);
-      gfx->print(m.name);
+      uiSetColor(usable ? UI_INK : 0x8410);
+      uiSetSize(1);
+      uiSetCursor(x + 10, y + 10);
+      uiPrint(dispCombatantName(m));
       char hp[20];
       snprintf(hp, sizeof(hp), "%u/%u", m.hp, m.maxHp);
-      gfx->setCursor(x + 10, y + 28);
-      gfx->print(hp);
+      uiSetCursor(x + 10, y + 28);
+      uiPrint(hp);
     }
   } else {
     drawBtlBack();
@@ -3917,19 +3939,19 @@ void renderBattle() {
       gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, mv ? UI_BG_DAY : UI_TRACK);
       gfx->drawRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, UI_INK);
       if (!mv) continue;
-      gfx->setTextColor(UI_INK);
-      gfx->setTextSize(1);
-      gfx->setCursor(x + 10, y + 12);
-      gfx->print(MOVE_TBL[mv].name);
+      uiSetColor(UI_INK);
+      uiSetSize(1);
+      uiSetCursor(x + 10, y + 12);
+      uiPrint(MOVE_TBL[mv].name);
       // Same chip as the move list: in a fight the type IS the decision, and
       // grey 6px text was the least visible thing on the busiest screen.
       int cw = drawTypeChip(x + 10, y + 26, MOVE_TBL[mv].type);
       if (hasStab(btlYou.dex, MOVE_TBL[mv].type) &&
           MOVE_TBL[mv].cat != MC_STATUS) {
-        gfx->setTextSize(1);
-        gfx->setTextColor(DEX_TBL[btlYou.dex].accent);
-        gfx->setCursor(x + 10 + cw + 4, y + 30);
-        gfx->print("+");
+        uiSetSize(1);
+        uiSetColor(DEX_TBL[btlYou.dex].accent);
+        uiSetCursor(x + 10 + cw + 4, y + 30);
+        uiPrint("+");
       }
     }
   }
@@ -3951,7 +3973,7 @@ static void btlDoSwap() {
     btlSyncSprite(1, btlFoe);
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = now + BTL_ENTER_MS;
-    btlSay(T(S_BTL_SENDS), lan.peerName, btlFoe.name);
+    btlSay(T(S_BTL_SENDS), lan.peerName, dispCombatantName(btlFoe));
   } else if (btlSwapWho == 1) {
     const Trainer &t = BTL_TRAINERS[btlTrainer];
     btlFoeAt++;
@@ -3961,7 +3983,7 @@ static void btlDoSwap() {
     btlSyncSprite(1, btlFoe);
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = now + BTL_ENTER_MS;
-    btlSay(T(S_BTL_SENDS), t.name, btlFoe.name);
+    btlSay(T(S_BTL_SENDS), t.name, dispCombatantName(btlFoe));
   } else if (btlSwapWho == 0) {
     btlSquad[btlSquadAt] = btlYou;     // remember how battered it was
     btlSquadAt++;
@@ -3970,7 +3992,7 @@ static void btlDoSwap() {
     btlSyncSprite(0, btlYou);
     btlLungeUntil[0] = btlHitUntil[0] = btlFaintUntil[0] = 0;
     btlEnterUntil[0] = now + BTL_ENTER_MS;
-    btlSay(T(S_BTL_GO), btlYou.name);
+    btlSay(T(S_BTL_GO), dispCombatantName(btlYou));
   }
   btlSwapWho = -1;
 }
@@ -3987,7 +4009,7 @@ static void btlSwitchTo(uint8_t i) {
   btlLungeUntil[0] = btlHitUntil[0] = btlFaintUntil[0] = 0;
   btlEnterUntil[0] = millis() + BTL_ENTER_MS;
   btlMenu = 0;
-  btlSay(T(S_BTL_GO), btlYou.name);
+  btlSay(T(S_BTL_GO), dispCombatantName(btlYou));
   btlResolve(0);          // move 0 = no attack, so only the foe acts
 }
 
@@ -4002,10 +4024,10 @@ int btlCellIndexAt(int16_t x, int16_t y) {
 static void drawBtlBack() {
   gfx->fillRoundRect(BTL_BACK_X, BTL_BACK_Y, BTL_BACK_W, BTL_BACK_H, 11, UI_TRACK);
   gfx->drawRoundRect(BTL_BACK_X, BTL_BACK_Y, BTL_BACK_W, BTL_BACK_H, 11, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(T(S_BACK)) * 6, BTL_BACK_Y + 14);
-  gfx->print(T(S_BACK));
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_BACK)), BTL_BACK_Y + 14);
+  uiPrint(T(S_BACK));
 }
 
 static bool btlBackTap(int16_t x, int16_t y) {
@@ -4123,19 +4145,19 @@ static void renderPlayerBadges() {
   // the player's name if they have set one, the generic title if not; either
   // way tapping it opens the keyboard
   const char *tn = pet.trainerName[0] ? pet.trainerName : T(S_TRAINER);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - (int)strlen(tn) * 9, 40);
-  gfx->print(tn);
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(tn), 40);
+  uiPrint(tn);
 
   // Pages 1 and 2 are the other regions' ladders: name them, and drop the
   // avatar so the badges have the room. Only page 0 is "you".
   if (playerBadgeRegion != 0) {
     const char *rn = TRAINER_SETS[playerBadgeRegion].region;
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(rn) * 6, 120);
-    gfx->print(rn);
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(rn), 120);
+    uiPrint(rn);
   } else if (gShowAllAvatars) {          // emulator only: every avatar at once
     for (uint8_t i = 0; i < AVATAR_COUNT; i++)
       drawAvatar(i, 60 + (i % 4) * 88, 60 + (i / 4) * 60, 3);
@@ -4143,13 +4165,13 @@ static void renderPlayerBadges() {
     drawAvatar(pet.avatar, CX - AVATAR_PX * 2, 72, 4);
     // the sprite alone is not always obvious at 16x16, so it is named
     const char *an = AVATARS[pet.avatar % AVATAR_COUNT].name;
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(an) * 3, 143);
-    gfx->print(an);
-    gfx->setTextColor(UI_TRACK);
-    gfx->setCursor(CX - (int)strlen(T(S_AVATAR_HINT)) * 3, 154);
-    gfx->print(T(S_AVATAR_HINT));
+    uiSetColor(UI_INK);
+    uiSetSize(1);
+    uiSetCursor(CX - uiWHalf(an), 143);
+    uiPrint(an);
+    uiSetColor(UI_TRACK);
+    uiSetCursor(CX - uiWHalf(T(S_AVATAR_HINT)), 154);
+    uiPrint(T(S_AVATAR_HINT));
   }
 
   // The real badges, 2x4. Unearned ones draw as a faint outline so the shape
@@ -4184,18 +4206,18 @@ static void renderPlayerBadges() {
         gfx->fillRect(bx - BADGE_PX / 2 + c, by - BADGE_PX / 2 + r, 1, 1, a->pal[v]);
       }
   }
-  char l[32];
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
+  char l[48];
+  uiSetColor(UI_INK);
+  uiSetSize(2);
   snprintf(l, sizeof(l), T(S_STREAK_FMT), pet.streak, pet.bestStreak);
-  gfx->setCursor(CX - (int)strlen(l) * 6, 286);
-  gfx->print(l);
+  uiSetCursor(CX - uiWHalf(l), 286);
+  uiPrint(l);
   snprintf(l, sizeof(l), T(S_POKEDEX_FMT), pet.registeredCount(), DEX_COUNT);
-  gfx->setCursor(CX - (int)strlen(l) * 6, 312);
-  gfx->print(l);
+  uiSetCursor(CX - uiWHalf(l), 312);
+  uiPrint(l);
   snprintf(l, sizeof(l), T(S_PARTY_FMT), party.count());
-  gfx->setCursor(CX - (int)strlen(l) * 6, 338);
-  gfx->print(l);
+  uiSetCursor(CX - uiWHalf(l), 338);
+  uiPrint(l);
 }
 
 // Page 2: the medals. They used to sit on the creature's card; they belong with
@@ -4204,32 +4226,32 @@ static void renderPlayerMedals() {
   int got = 0;
   for (int i = 0; i < MED_COUNT; i++)
     if (pet.hasMedal(1 << i)) got++;
-  char head[24];
+  char head[64];
   snprintf(head, sizeof(head), T(S_MEDALS_FMT), got, MED_COUNT);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(head) * 9, 44);
-  gfx->print(head);
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(head), 44);
+  uiPrint(head);
 
   for (int i = 0; i < MED_COUNT; i++) {
     int x = 46 + (i % 2) * 190, y = 96 + (i / 2) * 58;
     bool g = pet.hasMedal(1 << i);
     gfx->fillRoundRect(x, y, 180, 48, 10, g ? UI_BAR_OK : UI_TRACK);
     gfx->drawRoundRect(x, y, 180, 48, 10, UI_INK);
-    gfx->setTextColor(g ? UI_BG_DAY : UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(x + (180 - (int)strlen(medalLabel(i)) * 12) / 2, y + 6);
-    gfx->print(medalLabel(i));
-    gfx->setTextSize(1);
-    gfx->setCursor(x + (180 - (int)strlen(medalDesc(i)) * 6) / 2, y + 30);
-    gfx->print(medalDesc(i));
+    uiSetColor(g ? UI_BG_DAY : UI_INK);
+    uiSetSize(2);
+    uiSetCursor(x + (180 - uiW(medalLabel(i))) / 2, y + 6);
+    uiPrint(medalLabel(i));
+    uiSetSize(1);
+    uiSetCursor(x + (180 - uiW(medalDesc(i))) / 2, y + 30);
+    uiPrint(medalDesc(i));
   }
   char tot[28];
   snprintf(tot, sizeof(tot), T(S_MEDALS_TOTAL_FMT), pet.totalMedals);
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(tot) * 3, 344);
-  gfx->print(tot);
+  uiSetColor(UI_TRACK);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(tot), 344);
+  uiPrint(tot);
 }
 
 void renderPlayer() {
@@ -4243,10 +4265,10 @@ void renderPlayer() {
     if (i == playerPage) gfx->fillCircle(dx, 366, 5, UI_INK);
     else gfx->drawCircle(dx, 366, 4, UI_INK);
   }
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 392);
-  gfx->print(T(S_BACK));
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_BACK)), 392);
+  uiPrint(T(S_BACK));
   gfx->flush();
 }
 
@@ -4306,29 +4328,29 @@ void renderSpeed() {
 
   if (spdOverUntil) {
     if (now > spdOverUntil) { spdOpen = false; return; }
-    char b[24];
+    char b[36];
     snprintf(b, sizeof(b), T(S_SCORE_FMT), spdHits);
-    gfx->setTextColor(ink);
-    gfx->setTextSize(4);
-    gfx->setCursor(CX - strlen(b) * 12, 150);
-    gfx->print(b);
-    char g[20];
+    uiSetColor(ink);
+    uiSetSize(4);
+    uiSetCursor(CX - uiWHalf(b), 150);
+    uiPrint(b);
+    char g[32];
     snprintf(g, sizeof(g), T(S_SPD_GAIN_FMT), spdGain);
-    gfx->setTextColor(UI_BAR_WARN);
-    gfx->setTextSize(3);
-    gfx->setCursor(CX - strlen(g) * 9, 210);
-    gfx->print(g);
-    gfx->setTextSize(2);
+    uiSetColor(UI_BAR_WARN);
+    uiSetSize(3);
+    uiSetCursor(CX - uiWHalf(g), 210);
+    uiPrint(g);
+    uiSetSize(2);
     if (spdNewHi && spdHits > 0) {
-      gfx->setTextColor(UI_BAR_WARN);
-      gfx->setCursor(CX - strlen(T(S_NEW_RECORD)) * 6, 256);
-      gfx->print(T(S_NEW_RECORD));
+      uiSetColor(UI_BAR_WARN);
+      uiSetCursor(CX - uiWHalf(T(S_NEW_RECORD)), 256);
+      uiPrint(T(S_NEW_RECORD));
     } else {
-      char r[20];
+      char r[36];
       snprintf(r, sizeof(r), T(S_RECORD_FMT), pet.spdHi);
-      gfx->setTextColor(ink);
-      gfx->setCursor(CX - strlen(r) * 6, 256);
-      gfx->print(r);
+      uiSetColor(ink);
+      uiSetCursor(CX - uiWHalf(r), 256);
+      uiPrint(r);
     }
     gfx->flush();
     return;
@@ -4358,18 +4380,18 @@ void renderSpeed() {
   gfx->fillCircle(spdX, spdY, r * 2 / 3, UI_WHITE);
   gfx->fillCircle(spdX, spdY, r / 3, UI_BAR_BAD);
 
-  char b[12];
+  char b[28];
   snprintf(b, sizeof(b), "%u", spdHits);
-  gfx->setTextColor(ink);
-  gfx->setTextSize(4);
-  gfx->setCursor(CX - strlen(b) * 12, 30);
-  gfx->print(b);
+  uiSetColor(ink);
+  uiSetSize(4);
+  uiSetCursor(CX - uiWHalf(b), 30);
+  uiPrint(b);
   // seconds left
   uint32_t left = (spdUntil > now) ? (spdUntil - now + 999) / 1000 : 0;
   snprintf(b, sizeof(b), "%us", (unsigned)left);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(b) * 6, 76);
-  gfx->print(b);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(b), 76);
+  uiPrint(b);
   gfx->flush();
 }
 
@@ -4411,39 +4433,39 @@ static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl) {
   int16_t dex; uint16_t lvl; const char *nm; bool shiny;
   if (n == 0) {
     dex = pet.speciesId; lvl = pet.level(); shiny = pet.shiny;
-    nm = pet.nick[0] ? pet.nick : DEX_TBL[dex].name;
+    nm = pet.nick[0] ? pet.nick : dexName(dex);
   } else {
     const PartyMon &m = party.slots[n - 1];
     dex = m.dex; lvl = m.level; shiny = m.shiny;
-    nm = m.nick[0] ? m.nick : DEX_TBL[dex].name;
+    nm = m.nick[0] ? m.nick : dexName(dex);
   }
   if (capLvl && lvl > capLvl) lvl = capLvl;   // show the level it will FIGHT at
   gfx->fillRoundRect(x, y, PICK_CELL_W, PICK_CELL_H, 10, on ? UI_BG_DAY : UI_TRACK);
   gfx->drawRoundRect(x, y, PICK_CELL_W, PICK_CELL_H, 10, on ? UI_INK : 0x8410);
   const uint8_t *th = thumbs.get(dex);
   if (th) drawThumb(th, x - 12, y - 6, 2, !on);
-  gfx->setTextColor(on ? UI_INK : 0x8410);
-  gfx->setTextSize(1);
-  gfx->setCursor(x + 54, y + 14);
-  gfx->print(nm);
-  char l[16];
+  uiSetColor(on ? UI_INK : 0x8410);
+  uiSetSize(1);
+  uiSetCursor(x + 54, y + 14);
+  uiPrint(nm);
+  char l[32];
   snprintf(l, sizeof(l), "Lv.%u%s", (unsigned)lvl, shiny ? " *" : "");
-  gfx->setCursor(x + 54, y + 30);
-  gfx->print(l);
+  uiSetCursor(x + 54, y + 30);
+  uiPrint(l);
   // its typing is the whole reason you are on this screen
   const DexEntry &d = DEX_TBL[dex];
-  gfx->setTextColor(on ? d.accent : 0x8410);
-  gfx->setCursor(x + 54, y + 48);
-  gfx->print(typeName(d.type1));
+  uiSetColor(on ? d.accent : 0x8410);
+  uiSetCursor(x + 54, y + 48);
+  uiPrint(typeName(d.type1));
   if (d.type2 != T_NONE) {
-    gfx->setCursor(x + 54, y + 60);
-    gfx->print(typeName(d.type2));
+    uiSetCursor(x + 54, y + 60);
+    uiPrint(typeName(d.type2));
   }
   if (on) {
     gfx->fillCircle(x + PICK_CELL_W - 16, y + 16, 9, UI_BAR_OK);
-    gfx->setTextColor(UI_BG_DAY);
-    gfx->setCursor(x + PICK_CELL_W - 19, y + 13);
-    gfx->print("*");
+    uiSetColor(UI_BG_DAY);
+    uiSetCursor(x + PICK_CELL_W - 19, y + 13);
+    uiPrint("*");
   }
 }
 
@@ -4462,16 +4484,16 @@ void renderPick() {
       if (t.team[k].level > top) top = t.team[k].level;
     snprintf(head, sizeof(head), "%s  Lv.%u x%u", t.name, top, t.count);
   }
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(head) * 6, 44);
-  gfx->print(head);
-  char sub[28];
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(head), 44);
+  uiPrint(head);
+  char sub[48];
   snprintf(sub, sizeof(sub), T(S_PICK_FMT), pickChosen(), cap);
-  gfx->setTextSize(1);
-  gfx->setTextColor(pickChosen() > cap ? UI_BAR_BAD : UI_TRACK);
-  gfx->setCursor(CX - (int)strlen(sub) * 3, 68);
-  gfx->print(sub);
+  uiSetSize(1);
+  uiSetColor(pickChosen() > cap ? UI_BAR_BAD : UI_TRACK);
+  uiSetCursor(CX - uiWHalf(sub), 68);
+  uiPrint(sub);
 
   uint8_t seen = 0, drawn = 0;
   for (uint8_t n = 0; n <= PARTY_SLOTS; n++) {
@@ -4492,19 +4514,19 @@ void renderPick() {
   bool ok = pickChosen() > 0 && pickChosen() <= cap;
   gfx->fillRoundRect(PICK_BACK_X, PICK_GO_Y, PICK_BTN_W, PICK_BTN_H, 12, UI_TRACK);
   gfx->drawRoundRect(PICK_BACK_X, PICK_GO_Y, PICK_BTN_W, PICK_BTN_H, 12, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(PICK_BACK_X + (PICK_BTN_W - (int)strlen(T(S_BACK)) * 12) / 2,
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(PICK_BACK_X + (PICK_BTN_W - uiW(T(S_BACK))) / 2,
                  PICK_GO_Y + 14);
-  gfx->print(T(S_BACK));
+  uiPrint(T(S_BACK));
   gfx->fillRoundRect(PICK_GO_X, PICK_GO_Y, PICK_BTN_W, PICK_BTN_H, 12,
                      ok ? UI_BAR_OK : UI_TRACK);
   gfx->drawRoundRect(PICK_GO_X, PICK_GO_Y, PICK_BTN_W, PICK_BTN_H, 12, UI_INK);
-  gfx->setTextColor(ok ? UI_BG_DAY : 0x8410);
-  gfx->setTextSize(2);
-  gfx->setCursor(PICK_GO_X + (PICK_BTN_W - (int)strlen(T(S_FIGHT)) * 12) / 2,
+  uiSetColor(ok ? UI_BG_DAY : 0x8410);
+  uiSetSize(2);
+  uiSetCursor(PICK_GO_X + (PICK_BTN_W - uiW(T(S_FIGHT))) / 2,
                  PICK_GO_Y + 14);
-  gfx->print(T(S_FIGHT));
+  uiPrint(T(S_FIGHT));
   gfx->flush();
 }
 
@@ -4556,10 +4578,10 @@ void pickTap(int16_t x, int16_t y) {
 void renderLan() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_LAN)) * 6, 44);
-  gfx->print(T(S_LAN));
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_LAN)), 44);
+  uiPrint(T(S_LAN));
 
   const char *msg = T(S_LAN_PICK);
   switch (lan.state) {
@@ -4572,11 +4594,11 @@ void renderLan() {
     case LINK_DONE:      msg = lan.youWon ? T(S_BTL_WIN) : T(S_BTL_LOSE); break;
     default: break;
   }
-  gfx->setTextColor((lan.state == LINK_REFUSED || lan.state == LINK_LOST)
+  uiSetColor((lan.state == LINK_REFUSED || lan.state == LINK_LOST)
                       ? UI_BAR_BAD : UI_TRACK);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(msg) * 3, 76);
-  gfx->print(msg);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(msg), 76);
+  uiPrint(msg);
 
   if (lan.state == LINK_OFF || lan.state == LINK_REFUSED ||
       lan.state == LINK_LOST) {
@@ -4585,49 +4607,49 @@ void renderLan() {
       int y = 120 + i * 70;
       gfx->fillRoundRect(90, y, 286, 56, 12, UI_BG_DAY);
       gfx->drawRoundRect(90, y, 286, 56, 12, UI_INK);
-      gfx->setTextColor(UI_INK);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - (int)strlen(lab[i]) * 6, y + 20);
-      gfx->print(lab[i]);
+      uiSetColor(UI_INK);
+      uiSetSize(2);
+      uiSetCursor(CX - uiWHalf(lab[i]), y + 20);
+      uiPrint(lab[i]);
     }
   } else if (lan.state == LINK_READY) {
     char l[40];
     if (lan.peerName[0]) {
-      gfx->setTextColor(UI_INK);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - (int)strlen(lan.peerName) * 6, 130);
-      gfx->print(lan.peerName);
+      uiSetColor(UI_INK);
+      uiSetSize(2);
+      uiSetCursor(CX - uiWHalf(lan.peerName), 130);
+      uiPrint(lan.peerName);
     }
     snprintf(l, sizeof(l), T(S_LAN_VS), lan.theirsN);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(l) * 6, 150);
-    gfx->print(l);
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(l), 150);
+    uiPrint(l);
     gfx->fillRoundRect(120, 220, 226, 56, 12, UI_BAR_OK);
     gfx->drawRoundRect(120, 220, 226, 56, 12, UI_INK);
-    gfx->setTextColor(UI_BG_DAY);
-    gfx->setCursor(CX - strlen(T(S_FIGHT)) * 6, 240);
-    gfx->print(T(S_FIGHT));
+    uiSetColor(UI_BG_DAY);
+    uiSetCursor(CX - uiWHalf(T(S_FIGHT)), 240);
+    uiPrint(T(S_FIGHT));
   } else if (lan.state == LINK_DONE) {
     // Both squads are still in hand on both devices, so going again costs one
     // packet -- there is nothing to re-exchange.
     if (lan.peerName[0]) {
-      gfx->setTextColor(UI_INK);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - (int)strlen(lan.peerName) * 6, 140);
-      gfx->print(lan.peerName);
+      uiSetColor(UI_INK);
+      uiSetSize(2);
+      uiSetCursor(CX - uiWHalf(lan.peerName), 140);
+      uiPrint(lan.peerName);
     }
     gfx->fillRoundRect(120, 220, 226, 56, 12, UI_BG_DAY);
     gfx->drawRoundRect(120, 220, 226, 56, 12, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - strlen(T(S_LAN_REMATCH)) * 6, 240);
-    gfx->print(T(S_LAN_REMATCH));
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(T(S_LAN_REMATCH)), 240);
+    uiPrint(T(S_LAN_REMATCH));
   }
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 392);
-  gfx->print(T(S_BACK));
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_BACK)), 392);
+  uiPrint(T(S_BACK));
   gfx->flush();
 }
 
@@ -4706,24 +4728,24 @@ void renderGyms() {
   char title[28];
   snprintf(title, sizeof(title), "%s %s", TRAINER_SETS[gymRegion % GYM_REGIONS].region,
            T(S_GYMS));
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(title) * 6, 42);
-  gfx->print(title);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(title), 42);
+  uiPrint(title);
   // The badge count used to sit here, directly behind the difficulty pill. The
   // region chooser already shows it per region, which is where you are choosing
   // from, so it was both redundant and in the way.
   // difficulty pill: hard caps YOUR team to the leader's size and level, so it
   // is a different ladder with its own badges rather than a damage multiplier
   const char *dif = T(gymHard ? S_HARD : S_EASY);
-  int dw = (int)strlen(dif) * 12 + 48;      // wider as well as taller
+  int dw = uiTextWidth(dif, 2) + 48;      // wider as well as taller
   if (dw < 120) dw = 120;
   gfx->fillRoundRect(CX - dw / 2, GYMDIF_Y, dw, GYMDIF_H, 12,
                      gymHard ? UI_BAR_BAD : UI_TRACK);
-  gfx->setTextColor(gymHard ? UI_BG_DAY : UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(dif) * 6, GYMDIF_Y + 14);
-  gfx->print(dif);
+  uiSetColor(gymHard ? UI_BG_DAY : UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(dif), GYMDIF_Y + 14);
+  uiPrint(dif);
 
   for (int i = 0; i < GYM_ROWS; i++) {
     uint8_t idx = gymPage * GYM_ROWS + i;
@@ -4734,27 +4756,27 @@ void renderGyms() {
     bool open_ = gymUnlocked(idx, gymHard);
     gfx->fillRoundRect(70, y, 326, 44, 10, done ? UI_TRACK : UI_BG_DAY);
     gfx->drawRoundRect(70, y, 326, 44, 10, open_ ? UI_INK : UI_TRACK);
-    gfx->setTextColor(open_ ? UI_INK : UI_TRACK);
-    gfx->setTextSize(2);
-    gfx->setCursor(84, y + 8);
-    gfx->print(t.name);
-    gfx->setTextSize(1);
-    gfx->setTextColor(UI_TRACK);
-    gfx->setCursor(84, y + 28);
-    gfx->print(open_ ? t.place : T(S_LOCKED));
+    uiSetColor(open_ ? UI_INK : UI_TRACK);
+    uiSetSize(2);
+    uiSetCursor(84, y + 8);
+    uiPrint(t.name);
+    uiSetSize(1);
+    uiSetColor(UI_TRACK);
+    uiSetCursor(84, y + 28);
+    uiPrint(open_ ? t.place : T(S_LOCKED));
     // the level of the strongest creature: the honest measure of the wall
     uint8_t top = 0;
     for (int k = 0; k < t.count; k++)
       if (t.team[k].level > top) top = t.team[k].level;
     char lv[16];
     snprintf(lv, sizeof(lv), "Lv.%u x%u", top, t.count);
-    gfx->setTextColor(done ? UI_BAR_OK : (open_ ? UI_INK : UI_TRACK));
-    gfx->setCursor(384 - (int)strlen(lv) * 6, y + 28);
-    gfx->print(lv);
+    uiSetColor(done ? UI_BAR_OK : (open_ ? UI_INK : UI_TRACK));
+    uiSetCursor(384 - uiW(lv), y + 28);
+    uiPrint(lv);
     if (done) {
-      gfx->setTextColor(UI_BAR_OK);
-      gfx->setCursor(370, y + 8);
-      gfx->print("*");
+      uiSetColor(UI_BAR_OK);
+      uiSetCursor(370, y + 8);
+      uiPrint("*");
     }
   }
   uint8_t pages = (TRAINER_COUNT + GYM_ROWS - 1) / GYM_ROWS;
@@ -4766,10 +4788,10 @@ void renderGyms() {
   // the other kind of battle lives here too
   gfx->fillRoundRect(148, 380, 170, 32, 9, UI_BG_DAY);
   gfx->drawRoundRect(148, 380, 170, 32, 9, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_LAN)) * 6, 388);
-  gfx->print(T(S_LAN));
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_LAN)), 388);
+  uiPrint(T(S_LAN));
   gfx->flush();
 }
 
@@ -4793,18 +4815,18 @@ void renderGyms() {
 #define EGGREG_GUARD 14
 
 static void drawEggRegion() {
-  char l[24];
+  char l[48];
   snprintf(l, sizeof(l), "%s >", pet.regionName());
   gfx->fillRoundRect(EGGREG_X, EGGREG_Y, EGGREG_W, EGGREG_H, 10, UI_WHITE);
   gfx->drawRoundRect(EGGREG_X, EGGREG_Y, EGGREG_W, EGGREG_H, 10, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(EGGREG_X + (EGGREG_W - (int)strlen(l) * 12) / 2, EGGREG_Y + 9);
-  gfx->print(l);
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(T(S_EGG_REGION)) * 3, EGGREG_Y + EGGREG_H + 6);
-  gfx->print(T(S_EGG_REGION));
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(EGGREG_X + (EGGREG_W - uiW(l)) / 2, EGGREG_Y + 9);
+  uiPrint(l);
+  uiSetColor(UI_TRACK);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(T(S_EGG_REGION)), EGGREG_Y + EGGREG_H + 6);
+  uiPrint(T(S_EGG_REGION));
 }
 
 // True if the tap was on the region pill, so the egg does not also get cracked.
@@ -4913,14 +4935,14 @@ static void renderRegionPick(uint8_t mode) {
   uint8_t first = (uint8_t)(rpickPage * RPICK_PER_PAGE);
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
-  char ttl[40];
+  char ttl[64];
   if (mode == RPICK_FOR_START) snprintf(ttl, sizeof(ttl), "%s", T(S_CHOOSE_REGION));
   else if (forGyms) snprintf(ttl, sizeof(ttl), "%s", T(S_GYMS));
   else snprintf(ttl, sizeof(ttl), T(S_POKEDEX_FMT), pet.registeredCount(), DEX_COUNT);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(ttl) * 6, 48);
-  gfx->print(ttl);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(ttl), 48);
+  uiPrint(ttl);
 
   for (uint8_t row = 0; row < RPICK_PER_PAGE; row++) {
     uint8_t i = (uint8_t)(first + row);
@@ -4933,14 +4955,14 @@ static void renderRegionPick(uint8_t mode) {
     gfx->fillRoundRect(RPICK_X, y, RPICK_W, RPICK_H, 12, open ? UI_WHITE : UI_BG_DAY);
     gfx->drawRoundRect(RPICK_X, y, RPICK_W, RPICK_H, 12, open ? UI_INK : UI_TRACK);
     const char *nm = forGyms ? TRAINER_SETS[i].region : REGIONS[i].name;
-    gfx->setTextColor(open ? UI_INK : UI_TRACK);
-    gfx->setTextSize(3);
-    gfx->setCursor(RPICK_X + 18, y + 12);
-    gfx->print(nm);
+    uiSetColor(open ? UI_INK : UI_TRACK);
+    uiSetSize(3);
+    uiSetCursor(RPICK_X + 18, y + 12);
+    uiPrint(nm);
     // At first boot there is no subtitle: naming the starter here would give
     // away the next screen, and the counts the other two modes show would all
     // read zero on a new save anyway.
-    char sub[28];
+    char sub[48];
     sub[0] = 0;
     if (!open)
       snprintf(sub, sizeof(sub), "%s", T(S_NEED_PACK));
@@ -4951,19 +4973,19 @@ static void renderRegionPick(uint8_t mode) {
                pet.registeredCountIn(REGIONS[i].lo, REGIONS[i].hi),
                (unsigned)(REGIONS[i].hi - REGIONS[i].lo + 1));
     if (sub[0]) {
-      gfx->setTextColor(UI_TRACK);
-      gfx->setTextSize(2);
-      gfx->setCursor(RPICK_X + RPICK_W - 18 - (int)strlen(sub) * 12, y + 22);
-      gfx->print(sub);
+      uiSetColor(UI_TRACK);
+      uiSetSize(2);
+      uiSetCursor(RPICK_X + RPICK_W - 18 - uiW(sub), y + 22);
+      uiPrint(sub);
     }
   }
   if (forGyms) {
     gfx->fillRoundRect(LANBTN_X, LANBTN_Y, LANBTN_W, LANBTN_H, 11, UI_BG_DAY);
     gfx->drawRoundRect(LANBTN_X, LANBTN_Y, LANBTN_W, LANBTN_H, 11, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - strlen(T(S_LAN)) * 6, LANBTN_Y + 14);
-    gfx->print(T(S_LAN));
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(T(S_LAN)), LANBTN_Y + 14);
+    uiPrint(T(S_LAN));
   }
   if (pages > 1) {                        // dots: which page of regions this is
     int total = pages * 16 - 8;
@@ -4974,10 +4996,10 @@ static void renderRegionPick(uint8_t mode) {
     }
   }
   if (mode != RPICK_FOR_START) {          // first boot has nowhere to go back to
-    gfx->setTextColor(UI_TRACK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 392);
-    gfx->print(T(S_BACK));
+    uiSetColor(UI_TRACK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(T(S_BACK)), 392);
+    uiPrint(T(S_BACK));
   }
   gfx->flush();
 }
@@ -5008,26 +5030,26 @@ void renderLearn() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   uint8_t mv = pet.learnOffer();
-  char head[40];
-  const char *nm = pet.nick[0] ? pet.nick : DEX_TBL[pet.speciesId].name;
+  char head[64];
+  const char *nm = pet.nick[0] ? pet.nick : dexName(pet.speciesId);
   snprintf(head, sizeof(head), T(S_LEARN_Q), nm);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(head) * 3, 48);
-  gfx->print(head);
-  gfx->setTextColor(DEX_TBL[pet.speciesId].accent);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - (int)strlen(MOVE_TBL[mv].name) * 9, 66);
-  gfx->print(MOVE_TBL[mv].name);
+  uiSetColor(UI_INK);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(head), 48);
+  uiPrint(head);
+  uiSetColor(DEX_TBL[pet.speciesId].accent);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(MOVE_TBL[mv].name), 66);
+  uiPrint(MOVE_TBL[mv].name);
 
   for (int i = 0; i < MOVE_SLOTS; i++) drawMoveRow(LEARN_ROW_Y(i), pet.moves[i], false, pet.speciesId);
 
   gfx->fillRoundRect(70, LEARN_SKIP_Y, 326, 44, 12, UI_TRACK);
   gfx->drawRoundRect(70, LEARN_SKIP_Y, 326, 44, 12, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_LEARN_SKIP)) * 6, LEARN_SKIP_Y + 14);
-  gfx->print(T(S_LEARN_SKIP));
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_LEARN_SKIP)), LEARN_SKIP_Y + 14);
+  uiPrint(T(S_LEARN_SKIP));
   gfx->flush();
 }
 
@@ -5036,12 +5058,12 @@ void renderCardMedals() {
   int got = 0;
   for (int i = 0; i < MED_COUNT; i++)
     if (pet.hasMedal(1 << i)) got++;
-  char head[20];
+  char head[40];
   snprintf(head, sizeof(head), T(S_MEDALS_FMT), got, MED_COUNT);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(head) * 9, 48);
-  gfx->print(head);
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(head), 48);
+  uiPrint(head);
 
   for (int i = 0; i < MED_COUNT; i++) {
     int x = 28 + (i % 2) * 206, y = 104 + (i / 2) * 54;
@@ -5049,15 +5071,15 @@ void renderCardMedals() {
     gfx->fillRoundRect(x, y, 196, 44, 10, g ? UI_BAR_OK : UI_TRACK);
     if (g) {  // marca de conseguida
       gfx->fillCircle(x + 22, y + 22, 11, UI_BG_DAY);
-      gfx->setTextColor(UI_BAR_OK);
-      gfx->setTextSize(2);
-      gfx->setCursor(x + 16, y + 13);
-      gfx->print("v");
+      uiSetColor(UI_BAR_OK);
+      uiSetSize(2);
+      uiSetCursor(x + 16, y + 13);
+      uiPrint("v");
     }
-    gfx->setTextColor(g ? UI_BG_DAY : 0x8410);
-    gfx->setTextSize(2);
-    gfx->setCursor(x + 44, y + 14);
-    gfx->print(medalDesc(i));
+    uiSetColor(g ? UI_BG_DAY : 0x8410);
+    uiSetSize(2);
+    uiSetCursor(x + 44, y + 14);
+    uiPrint(medalDesc(i));
   }
 }
 
@@ -5065,17 +5087,17 @@ void renderCardMedals() {
 // que antes eran invisibles (cuanto falta para subir/evolucionar y por que)
 void renderCardProgress() {
   const DexEntry &d = DEX_TBL[pet.speciesId];
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(T(S_PROGRESS)) * 9, 44);
-  gfx->print(T(S_PROGRESS));
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(T(S_PROGRESS)), 44);
+  uiPrint(T(S_PROGRESS));
 
   // nivel grande
   char lv[10];
   snprintf(lv, sizeof(lv), T(S_LVL_FMT), pet.level());
-  gfx->setTextSize(5);
-  gfx->setCursor(CX - strlen(lv) * 15, 86);
-  gfx->print(lv);
+  uiSetSize(5);
+  uiSetCursor(CX - uiWHalf(lv), 86);
+  uiPrint(lv);
 
   // barra de progreso al siguiente nivel (1 nivel = 60 min de juego)
   uint8_t into = pet.ageMinutes % MINUTES_PER_LEVEL;
@@ -5083,17 +5105,17 @@ void renderCardProgress() {
   gfx->fillRoundRect(bx, by, bw, bh, 6, UI_TRACK);
   int fw = (bw - 4) * into / MINUTES_PER_LEVEL;
   if (fw > 0) gfx->fillRoundRect(bx + 2, by + 2, fw, bh - 4, 5, UI_BAR_OK);
-  char nx[26];
+  char nx[56];
   snprintf(nx, sizeof(nx), T(S_NEXT_LVL_FMT), MINUTES_PER_LEVEL - into, pet.level() + 1);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(nx) * 6, by + 32);
-  gfx->print(nx);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(nx), by + 32);
+  uiPrint(nx);
 
   // estado de evolucion
-  gfx->setTextColor(UI_TRACK);
-  gfx->setCursor(CX - strlen(T(S_EVO_LABEL)) * 6, 230);
-  gfx->print(T(S_EVO_LABEL));
+  uiSetColor(UI_TRACK);
+  uiSetCursor(CX - uiWHalf(T(S_EVO_LABEL)), 230);
+  uiPrint(T(S_EVO_LABEL));
   char evoBuf[28];
   const char *evo;
   uint16_t evoCol = UI_INK;
@@ -5112,26 +5134,26 @@ void renderCardProgress() {
       evo = evoBuf;
     }
   }
-  gfx->setTextColor(evoCol);
-  gfx->setCursor(CX - strlen(evo) * 6, 256);
-  gfx->print(evo);
+  uiSetColor(evoCol);
+  uiSetCursor(CX - uiWHalf(evo), 256);
+  uiPrint(evo);
 
   // the day inherited from an early retire, said out loud -- otherwise this
   // creature simply evolves late and the player has no way to know why
   if (pet.evoPenalty()) {
-    gfx->setTextSize(1);
-    gfx->setTextColor(UI_BAR_WARN);
-    gfx->setCursor(CX - (int)strlen(T(S_EVO_SLOW)) * 3, 286);
-    gfx->print(T(S_EVO_SLOW));
-    gfx->setTextSize(2);
+    uiSetSize(1);
+    uiSetColor(UI_BAR_WARN);
+    uiSetCursor(CX - uiWHalf(T(S_EVO_SLOW)), 286);
+    uiPrint(T(S_EVO_SLOW));
+    uiSetSize(2);
   }
 
   // descuidos (retrasan la evolucion)
-  char ms[24];
+  char ms[48];
   snprintf(ms, sizeof(ms), T(S_MISTAKES_FMT), pet.careMistakes);
-  gfx->setTextColor(pet.careMistakes > 0 ? UI_BAR_BAD : UI_INK);
-  gfx->setCursor(CX - strlen(ms) * 6, 312);
-  gfx->print(ms);
+  uiSetColor(pet.careMistakes > 0 ? UI_BAR_BAD : UI_INK);
+  uiSetCursor(CX - uiWHalf(ms), 312);
+  uiPrint(ms);
 }
 
 void renderCard() {
@@ -5148,10 +5170,10 @@ void renderCard() {
     if (i == cardPage) gfx->fillCircle(dx, 374, 5, UI_INK);
     else gfx->drawCircle(dx, 374, 4, UI_INK);
   }
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 398);
-  gfx->print(T(S_BACK));
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_BACK)), 398);
+  uiPrint(T(S_BACK));
   gfx->flush();
 }
 
@@ -5184,12 +5206,12 @@ void drawMenu() {
     gfx->fillRoundRect(MENU_X + 18, y, MENU_W - 36, MENU_ROW_H, 12,
                        close || dead ? UI_TRACK : UI_BG_DAY);
     gfx->drawRoundRect(MENU_X + 18, y, MENU_W - 36, MENU_ROW_H, 12, UI_INK);
-    char lbl[28];
+    char lbl[48];
     menuRowLabel(i, lbl, sizeof(lbl));
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(lbl) * 6, y + MENU_ROW_H / 2 - 8);
-    gfx->print(lbl);
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(lbl), y + MENU_ROW_H / 2 - 8);
+    uiPrint(lbl);
   }
 }
 
@@ -5209,10 +5231,10 @@ void renderTrain() {
   gfx->fillRoundRect(TRAIN_X, TRAIN_Y, TRAIN_W, TRAIN_H, 18, UI_WHITE);
   gfx->drawRoundRect(TRAIN_X, TRAIN_Y, TRAIN_W, TRAIN_H, 18, UI_INK);
 
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(T(S_TRAIN)) * 6, TRAIN_Y + 20);
-  gfx->print(T(S_TRAIN));
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_TRAIN)), TRAIN_Y + 20);
+  uiPrint(T(S_TRAIN));
 
   const char *lbl[3] = { T(S_TR_ATK), T(S_TR_SPE), T(S_TR_DEF) };
   uint8_t cur[3] = { pet.trAtk, pet.trSpe, pet.trDef };
@@ -5224,10 +5246,10 @@ void renderTrain() {
     gfx->fillRoundRect(TRAIN_X + 18, y, TRAIN_W - 36, TRAIN_ROW_H, 12,
                        passive ? UI_TRACK : UI_BG_DAY);
     gfx->drawRoundRect(TRAIN_X + 18, y, TRAIN_W - 36, TRAIN_ROW_H, 12, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(TRAIN_X + 32, y + 10);
-    gfx->print(lbl[i]);
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(TRAIN_X + 32, y + 10);
+    uiPrint(lbl[i]);
 
     uint8_t pct = trainPct(cur[i], cap[i]);
     int bx = TRAIN_X + 32, bw = TRAIN_W - 64, bh = 12, by = y + 34;
@@ -5237,10 +5259,10 @@ void renderTrain() {
       gfx->fillRoundRect(bx + 2, by + 2, fw, bh - 4, 3, pct >= 100 ? UI_BAR_OK : UI_BAR_WARN);
   }
 
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(T(S_TR_DEF_HINT)) * 3, TRAIN_Y + TRAIN_H - 22);
-  gfx->print(T(S_TR_DEF_HINT));
+  uiSetColor(UI_INK);
+  uiSetSize(1);
+  uiSetCursor(CX - uiWHalf(T(S_TR_DEF_HINT)), TRAIN_Y + TRAIN_H - 22);
+  uiPrint(T(S_TR_DEF_HINT));
   gfx->flush();   // without this the panel never updates and the screen freezes
 }
 
@@ -5251,21 +5273,21 @@ void renderTrain() {
 void renderBox() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
-  char head[32];
+  char head[48];
   snprintf(head, sizeof(head), T(S_BOX_FMT), party.boxCount(), BOX_SLOTS);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(head) * 6, 40);
-  gfx->print(head);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(head), 40);
+  uiPrint(head);
   if (boxSwapFrom) {
     const PartyMon &p = party.slots[boxSwapFrom - 1];
     char sub[40];
     snprintf(sub, sizeof(sub), T(S_BOX_SWAP),
-             p.empty() ? "-" : (p.nick[0] ? p.nick : DEX_TBL[p.dex].name));
-    gfx->setTextColor(UI_BAR_WARN);
-    gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(sub) * 3, 64);
-    gfx->print(sub);
+             p.empty() ? "-" : (p.nick[0] ? p.nick : dexName(p.dex)));
+    uiSetColor(UI_BAR_WARN);
+    uiSetSize(1);
+    uiSetCursor(CX - uiWHalf(sub), 64);
+    uiPrint(sub);
   }
   for (uint8_t i = 0; i < BOX_PER_PAGE; i++) {
     uint8_t idx = boxPage * BOX_PER_PAGE + i;
@@ -5277,22 +5299,22 @@ void renderBox() {
                        m.empty() ? UI_TRACK : UI_WHITE);
     gfx->drawRoundRect(x, y, PARTY_CELL_W, PARTY_CELL_H, 10, UI_INK);
     if (m.empty()) {
-      gfx->setTextColor(0x8410);
-      gfx->setTextSize(1);
-      gfx->setCursor(x + PARTY_CELL_W / 2 - 18, y + PARTY_CELL_H / 2 - 4);
-      gfx->print(T(S_PARTY_EMPTY));
+      uiSetColor(0x8410);
+      uiSetSize(1);
+      uiSetCursor(x + PARTY_CELL_W / 2 - 18, y + PARTY_CELL_H / 2 - 4);
+      uiPrint(T(S_PARTY_EMPTY));
       continue;
     }
     const uint8_t *th = thumbs.get(m.dex);
     if (th) drawThumb(th, x - 14, y - 4, 2, false);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(1);
-    gfx->setCursor(x + 52, y + 16);
-    gfx->print(m.nick[0] ? m.nick : DEX_TBL[m.dex].name);
-    char l[16];
+    uiSetColor(UI_INK);
+    uiSetSize(1);
+    uiSetCursor(x + 52, y + 16);
+    uiPrint(m.nick[0] ? m.nick : dexName(m.dex));
+    char l[32];
     snprintf(l, sizeof(l), "Lv.%u%s", (unsigned)m.level, m.shiny ? " *" : "");
-    gfx->setCursor(x + 52, y + 34);
-    gfx->print(l);
+    uiSetCursor(x + 52, y + 34);
+    uiPrint(l);
   }
   uint8_t pages = BOX_SLOTS / BOX_PER_PAGE;
   for (uint8_t i = 0; i < pages; i++) {
@@ -5300,10 +5322,10 @@ void renderBox() {
     if (i == boxPage) gfx->fillCircle(dx, 366, 5, UI_INK);
     else gfx->drawCircle(dx, 366, 4, UI_INK);
   }
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 392);
-  gfx->print(T(S_BACK));
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_BACK)), 392);
+  uiPrint(T(S_BACK));
   gfx->flush();
 }
 
@@ -5376,44 +5398,44 @@ void drawPartySlot(int i, int x, int y) {
                      m.empty() ? UI_TRACK : UI_WHITE);
   gfx->drawRoundRect(x, y, PARTY_CELL_W, PARTY_CELL_H, 10, UI_INK);
   if (m.empty()) {
-    gfx->setTextColor(0x8410);
-    gfx->setTextSize(2);
-    gfx->setCursor(x + (PARTY_CELL_W - (int)strlen(T(S_PARTY_EMPTY)) * 12) / 2,
+    uiSetColor(0x8410);
+    uiSetSize(2);
+    uiSetCursor(x + (PARTY_CELL_W - uiW(T(S_PARTY_EMPTY))) / 2,
                    y + PARTY_CELL_H / 2 - 8);
-    gfx->print(T(S_PARTY_EMPTY));
+    uiPrint(T(S_PARTY_EMPTY));
     return;
   }
   const uint8_t *th = thumbs.get(m.dex);
   if (th) drawThumb(th, x - 6, y - 3, 1, false);
   const DexEntry &d = DEX_TBL[m.dex];
-  const char *nm = m.nick[0] ? m.nick : d.name;
-  gfx->setTextColor(d.accent);
-  gfx->setTextSize(1);
-  gfx->setCursor(x + 62, y + 18);
-  gfx->print(nm);
+  const char *nm = m.nick[0] ? m.nick : dexName(m.dex);
+  uiSetColor(d.accent);
+  uiSetSize(1);
+  uiSetCursor(x + 62, y + 18);
+  uiPrint(nm);
   if (m.shiny) {
-    gfx->setTextColor(UI_BAR_WARN);
-    gfx->setCursor(x + 62 + (int)strlen(nm) * 6 + 3, y + 18);
-    gfx->print("*");
+    uiSetColor(UI_BAR_WARN);
+    uiSetCursor(x + 62 + uiW(nm) + 3, y + 18);
+    uiPrint("*");
   }
   char lv[12];
   snprintf(lv, sizeof(lv), T(S_LVL_FMT), (unsigned)m.level);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(x + 62, y + 36);
-  gfx->print(lv);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(x + 62, y + 36);
+  uiPrint(lv);
 }
 
 void renderParty() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
 
-  char head[24];
+  char head[48];
   snprintf(head, sizeof(head), T(S_PARTY_FMT), party.count());
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - (int)strlen(head) * 9, 42);
-  gfx->print(head);
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(head), 42);
+  uiPrint(head);
 
   // the box lives behind this button; it also shows how full it is, so the
   // player knows there is anything in there without opening it
@@ -5424,29 +5446,29 @@ void renderParty() {
     gfx->fillRoundRect(BOXBTN_X, BOXBTN_Y, BOXBTN_W, BOXBTN_H, 10,
                        armed ? UI_BAR_WARN : UI_BG_DAY);
     gfx->drawRoundRect(BOXBTN_X, BOXBTN_Y, BOXBTN_W, BOXBTN_H, 10, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(233 - (int)strlen(bl) * 6, BOXBTN_Y + 12);
-    gfx->print(bl);
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(233 - uiWHalf(bl), BOXBTN_Y + 12);
+    uiPrint(bl);
   }
 
   if (boxSel) {
     const PartyMon &b = party.box[boxSel - 1];
     char sw[44];
     snprintf(sw, sizeof(sw), T(S_BOX_SWAP),
-             b.nick[0] ? b.nick : DEX_TBL[b.dex].name);
-    gfx->setTextColor(UI_BAR_WARN);
-    gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(sw) * 3, 72);
-    gfx->print(sw);
+             b.nick[0] ? b.nick : dexName(b.dex));
+    uiSetColor(UI_BAR_WARN);
+    uiSetSize(1);
+    uiSetCursor(CX - uiWHalf(sw), 72);
+    uiPrint(sw);
   }
 
   // when a newcomer is waiting, say so instead of the usual hint
   if (partyPick) {
-    gfx->setTextColor(UI_BAR_BAD);
-    gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(T(S_PARTY_FULL)) * 3, 74);
-    gfx->print(T(S_PARTY_FULL));
+    uiSetColor(UI_BAR_BAD);
+    uiSetSize(1);
+    uiSetCursor(CX - uiWHalf(T(S_PARTY_FULL)), 74);
+    uiPrint(T(S_PARTY_FULL));
   }
 
   for (int i = 0; i < PARTY_SLOTS; i++) {
@@ -5460,10 +5482,10 @@ void renderParty() {
   gfx->fillRoundRect(PARTYCLOSE_X, PARTYCLOSE_Y, PARTYCLOSE_W, PARTYCLOSE_H, 12,
                      partyPick ? UI_BAR_BAD : UI_TRACK);
   gfx->drawRoundRect(PARTYCLOSE_X, PARTYCLOSE_Y, PARTYCLOSE_W, PARTYCLOSE_H, 12, UI_INK);
-  gfx->setTextColor(partyPick ? UI_WHITE : UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(ex) * 6, PARTYCLOSE_Y + 14);
-  gfx->print(ex);
+  uiSetColor(partyPick ? UI_WHITE : UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(ex), PARTYCLOSE_Y + 14);
+  uiPrint(ex);
   gfx->flush();
 }
 
@@ -5491,31 +5513,31 @@ void openKeyboard() { openKeyboardFor(KB_PET); }
 void renderKeyboard() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_NAME)) * 6, 56);
-  gfx->print(T(S_NAME));
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(T(S_NAME)), 56);
+  uiPrint(T(S_NAME));
   // buffer actual
   gfx->fillRoundRect(83, 84, 300, 40, 8, UI_WHITE);
   gfx->drawRoundRect(83, 84, 300, 40, 8, UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(95, 94);
-  gfx->print(nameLen ? nameBuf : "_");
+  uiSetSize(3);
+  uiSetCursor(95, 94);
+  uiPrint(nameLen ? nameBuf : "_");
 
   for (int i = 0; i < 30; i++) {
     int x = KB_X + (i % KB_COLS) * KB_W, y = KB_Y + (i / KB_COLS) * KB_H;
     bool special = (i >= 28);
     gfx->fillRoundRect(x, y, KB_W - 6, KB_H - 6, 6, special ? UI_BAR_WARN : UI_WHITE);
     gfx->drawRoundRect(x, y, KB_W - 6, KB_H - 6, 6, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
+    uiSetColor(UI_INK);
+    uiSetSize(2);
     if (i < 28) {
-      gfx->setCursor(x + KB_W / 2 - 9, y + KB_H / 2 - 10);
-      gfx->print(KB_KEYS[i]);
+      uiSetCursor(x + KB_W / 2 - 9, y + KB_H / 2 - 10);
+      uiPrint(KB_KEYS[i]);
     } else {
       const char *lab = (i == 28) ? "<-" : "OK";
-      gfx->setCursor(x + KB_W / 2 - 15, y + KB_H / 2 - 10);
-      gfx->print(lab);
+      uiSetCursor(x + KB_W / 2 - 15, y + KB_H / 2 - 10);
+      uiPrint(lab);
     }
   }
   gfx->flush();
@@ -5567,15 +5589,14 @@ void renderGallery() {
     gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
     const DexEntry &d = DEX_TBL[galleryDetail];
     bool reg = pet.isRegistered(galleryDetail);
-    char head[24];
+    char head[56];
     snprintf(head, sizeof(head), "N.%03d %s%s", galleryDetail,
-             pet.isShinyRegistered(galleryDetail) ? "*" : "", reg ? d.name : "???");
-    gfx->setTextColor(reg ? d.accent : UI_INK);
-    int glen = strlen(head);
-    int gts = (glen <= 13) ? 3 : 2;  // auto-encoge nombres largos (no caben a t3)
-    gfx->setTextSize(gts);
-    gfx->setCursor(CX - glen * (gts == 3 ? 9 : 6), gts == 3 ? 56 : 60);
-    gfx->print(head);
+             pet.isShinyRegistered(galleryDetail) ? "*" : "", reg ? dexName(galleryDetail) : "???");
+    uiSetColor(reg ? d.accent : UI_INK);
+    int gts = (uiTextWidth(head, 3) <= 252) ? 3 : 2;  // auto-shrink long names by pixel width
+    uiSetSize(gts);
+    uiSetCursor(CX - uiTextWidth(head, gts) / 2, gts == 3 ? 56 : 60);
+    uiPrint(head);
     if (galleryPmd.loaded) {
       // animado y a color si esta registrado; silueta estatica si no (estilo "?")
       drawPmdActM(galleryPmd, PMD_IDLE, CX, 300, reg ? millis() : 0, true, !reg, 6);
@@ -5583,10 +5604,10 @@ void renderGallery() {
       const uint8_t *t = thumbs.get(galleryDetail);
       if (t) drawThumb(t, CX - GAL_CELL, 135, 4, !reg);
     }
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - strlen(T(S_DETAIL_BACK)) * 6, 408);
-    gfx->print(T(S_DETAIL_BACK));
+    uiSetColor(UI_INK);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(T(S_DETAIL_BACK)), 408);
+    uiPrint(T(S_DETAIL_BACK));
     gfx->flush();
     return;
   }
@@ -5598,14 +5619,14 @@ void renderGallery() {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   // the region's own name and its own tally: "how much of Johto have I seen"
   // is the question you are actually asking here
-  char head[32];
+  char head[48];
   const RegionInfo &grg = REGIONS[galleryRegion % GAL_REGIONS];
   snprintf(head, sizeof(head), "%s %u/%u", grg.name,
            pet.registeredCountIn(grg.lo, grg.hi), (unsigned)GAL_SPAN);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(head) * 9, 36);
-  gfx->print(head);
+  uiSetColor(UI_INK);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(head), 36);
+  uiPrint(head);
 
   for (int r = 0; r < 4; r++) {
     for (int c = 0; c < 4; c++) {
@@ -5616,18 +5637,18 @@ void renderGallery() {
       if (t) {
         drawThumb(t, x, y, 2, !pet.isRegistered(dex));
         if (pet.isShinyRegistered(dex)) {
-          gfx->setTextColor(UI_BAR_WARN);
-          gfx->setTextSize(2);
-          gfx->setCursor(x + 62, y + 4);
-          gfx->print("*");
+          uiSetColor(UI_BAR_WARN);
+          uiSetSize(2);
+          uiSetCursor(x + 62, y + 4);
+          uiPrint("*");
         }
       } else {
         char num[6];
         snprintf(num, sizeof(num), "%d", dex);
-        gfx->setTextColor(UI_TRACK);
-        gfx->setTextSize(2);
-        gfx->setCursor(x + 24, y + 32);
-        gfx->print(num);
+        uiSetColor(UI_TRACK);
+        uiSetSize(2);
+        uiSetCursor(x + 24, y + 32);
+        uiPrint(num);
       }
     }
   }
@@ -5636,10 +5657,10 @@ void renderGallery() {
   // them to find where you are is worse than reading the number.
   char pg[12];
   snprintf(pg, sizeof(pg), "%d/%d", galleryPage + 1, (int)GAL_PAGES);
-  gfx->setTextColor(UI_TRACK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(pg) * 6, 428);
-  gfx->print(pg);
+  uiSetColor(UI_TRACK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(pg), 428);
+  uiPrint(pg);
   gfx->flush();
 }
 
@@ -5688,14 +5709,14 @@ void drawBattery() {
 
 void drawHeader(const char *name, uint16_t nameColor, const char *msg) {
   drawBattery();
-  gfx->setTextColor(nameColor);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(name) * 9, 52);
-  gfx->print(name);
-  gfx->setTextColor(inkColor());
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(msg) * 6, 90);
-  gfx->print(msg);
+  uiSetColor(nameColor);
+  uiSetSize(3);
+  uiSetCursor(CX - uiWHalf(name), 52);
+  uiPrint(name);
+  uiSetColor(inkColor());
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(msg), 90);
+  uiPrint(msg);
 }
 
 // animacion de la ceremonia (10s): despedida = reverencia con corazones y se
@@ -5776,32 +5797,32 @@ void drawConfirmPanel(const char *q, const char *sub1, const char *sub2,
                       const char *o2, uint16_t c2, uint16_t t2) {
   gfx->fillRoundRect(CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H, 16, UI_WHITE);
   gfx->drawRoundRect(CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H, 16, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(q) * 6, 176);
-  gfx->print(q);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(q), 176);
+  uiPrint(q);
   if (sub1 || sub2) {
-    gfx->setTextSize(1);
-    gfx->setTextColor(subCol);
+    uiSetSize(1);
+    uiSetColor(subCol);
     if (sub1) {
-      gfx->setCursor(CX - (int)strlen(sub1) * 3, sub2 ? 188 : 194);
-      gfx->print(sub1);
+      uiSetCursor(CX - uiWHalf(sub1), sub2 ? 188 : 194);
+      uiPrint(sub1);
     }
     if (sub2) {
-      gfx->setCursor(CX - (int)strlen(sub2) * 3, 197);
-      gfx->print(sub2);
+      uiSetCursor(CX - uiWHalf(sub2), 197);
+      uiPrint(sub2);
     }
-    gfx->setTextSize(2);
-    gfx->setTextColor(UI_INK);
+    uiSetSize(2);
+    uiSetColor(UI_INK);
   }
   gfx->fillRoundRect(CONFIRM_BTN_X, CONFIRM_B1_Y, CONFIRM_BTN_W, CONFIRM_BTN_H, 12, c1);
-  gfx->setTextColor(t1);
-  gfx->setCursor(CX - (int)strlen(o1) * 6, CONFIRM_B1_Y + 18);
-  gfx->print(o1);
+  uiSetColor(t1);
+  uiSetCursor(CX - uiWHalf(o1), CONFIRM_B1_Y + 18);
+  uiPrint(o1);
   gfx->fillRoundRect(CONFIRM_BTN_X, CONFIRM_B2_Y, CONFIRM_BTN_W, CONFIRM_BTN_H, 12, c2);
-  gfx->setTextColor(t2);
-  gfx->setCursor(CX - (int)strlen(o2) * 6, CONFIRM_B2_Y + 18);
-  gfx->print(o2);
+  uiSetColor(t2);
+  uiSetCursor(CX - uiWHalf(o2), CONFIRM_B2_Y + 18);
+  uiPrint(o2);
 }
 
 void drawChoiceDialog() {
@@ -5835,11 +5856,11 @@ void drawEvolveButton() {
   gfx->fillRoundRect(x, y, w, h, 18, UI_BAR_BAD);
   gfx->drawRoundRect(x, y, w, h, 18, UI_WHITE);
   gfx->drawRoundRect(x + 2, y + 2, w - 4, h - 4, 16, UI_WHITE);
-  gfx->setTextColor(UI_WHITE);
-  gfx->setTextSize(3);
+  uiSetColor(UI_WHITE);
+  uiSetSize(3);
   const char *t = T(S_EVO_TAP);
-  gfx->setCursor(CX - (int)strlen(t) * 9, y + h / 2 - 11);
-  gfx->print(t);
+  uiSetCursor(CX - uiWHalf(t), y + h / 2 - 11);
+  uiPrint(t);
 }
 
 // boton-CTA dorado de despedida: "<nombre> quiere decirte algo..."
@@ -5850,12 +5871,12 @@ void drawFarewellButton() {
   gfx->fillRoundRect(x, y, w, h, 16, UI_BAR_WARN);
   gfx->drawRoundRect(x, y, w, h, 16, UI_INK);
   char buf[52];
-  const char *nm = pet.nick[0] ? pet.nick : DEX_TBL[pet.speciesId].name;
+  const char *nm = pet.nick[0] ? pet.nick : dexName(pet.speciesId);
   snprintf(buf, sizeof(buf), T(S_FAREWELL_BTN), nm);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(buf) * 6, y + h / 2 - 8);
-  gfx->print(buf);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(buf), y + h / 2 - 8);
+  uiPrint(buf);
 }
 
 // boton-CTA sombrio de escapada por abandono: "<nombre> se siente abandonado..."
@@ -5867,12 +5888,12 @@ void drawRunawayButton() {
   gfx->fillRoundRect(x, y, w, h, 16, C565(0x3a, 0x44, 0x5a));
   gfx->drawRoundRect(x, y, w, h, 16, C565(0x70, 0x80, 0x98));
   char buf[52];
-  const char *nm = pet.nick[0] ? pet.nick : DEX_TBL[pet.speciesId].name;
+  const char *nm = pet.nick[0] ? pet.nick : dexName(pet.speciesId);
   snprintf(buf, sizeof(buf), T(S_RUNAWAY_BTN), nm);
-  gfx->setTextColor(C565(0xc8, 0xd2, 0xe0));
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(buf) * 6, y + h / 2 - 8);
-  gfx->print(buf);
+  uiSetColor(C565(0xc8, 0xd2, 0xe0));
+  uiSetSize(2);
+  uiSetCursor(CX - uiWHalf(buf), y + h / 2 - 8);
+  uiPrint(buf);
 }
 
 // animacion epica de evolucion: halo radial + rayos giratorios + parpadeo del
@@ -5923,17 +5944,17 @@ void drawPet() {
   int fi = flashIdxForDex(pet.speciesId);
   if (fi < 0) {
     // sin SD y sin sprite de flash: aviso claro de que faltan sprites
-    gfx->setTextColor(inkColor());
-    gfx->setTextSize(6);
-    gfx->setCursor(CX - 18, PET_CY - 80);
-    gfx->print("?");
-    gfx->setTextSize(2);
+    uiSetColor(inkColor());
+    uiSetSize(6);
+    uiSetCursor(CX - 18, PET_CY - 80);
+    uiPrint("?");
+    uiSetSize(2);
     const char *l1 = T(S_NO_SPRITES);
-    gfx->setCursor(CX - (int)strlen(l1) * 6, PET_CY - 4);
-    gfx->print(l1);
+    uiSetCursor(CX - uiWHalf(l1), PET_CY - 4);
+    uiPrint(l1);
     const char *l2 = T(S_LOAD_SPRITES);
-    gfx->setCursor(CX - (int)strlen(l2) * 6, PET_CY + 20);
-    gfx->print(l2);
+    uiSetCursor(CX - uiWHalf(l2), PET_CY + 20);
+    uiPrint(l2);
     return;
   }
   const Species &sp = SPECIES[fi];
@@ -6210,10 +6231,10 @@ void drawBars() {
 }
 
 void drawBar(int x, int y, const char *label, uint8_t val) {
-  gfx->setTextColor(inkColor());
-  gfx->setTextSize(2);
-  gfx->setCursor(x, y);
-  gfx->print(label);
+  uiSetColor(inkColor());
+  uiSetSize(2);
+  uiSetCursor(x, y);
+  uiPrint(label);
   int bx = x + 48, bw = 100, bh = 15;  // +48: deja sitio a etiquetas de 4 letras (EN)
   uint16_t fill = (val >= 50) ? UI_BAR_OK : (val >= 25) ? UI_BAR_WARN : UI_BAR_BAD;
   gfx->fillRoundRect(bx, y, bw, bh, 4, UI_TRACK);

@@ -1,5 +1,7 @@
 #include "i18n.h"
 #include "pet.h"        // MED_COUNT
+#include "dex.h"
+#include "dex_names_zhtw.h"
 #include <Preferences.h>
 
 Lang gLang = LANG_DEFAULT;
@@ -242,6 +244,46 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "Ganhaste!", "Perdeste...",
     "%s envia %s", "Vai, %s!", "GINASIOS", "MEDALHAS %u/8", "TREINADOR", "VELOCIDADE +%u", "toca: mudar avatar", "%u no total", "NORMAL", "DIFICIL", "ESCOLHIDOS %u/%u", "LUTAR", "BLOQUEADO", "POKEMON", "%s derrotado!", "NOVA MEDALHA!", "VOL %u", "CAIXA %u/%u", "trocar com %s: escolhe", "CAIXA", "TRAZER", "so com um ovo", "COMBATE LAN", "CRIAR", "ENTRAR", "a procurar...", "pronto!", "versao diferente", "criar ou entrar", "rival: %u mons", "o rival saiu", "a esperar pelo rival...", "OUTRA VEZ", "FUGIR", "de que regiao vem o ovo", "%s +%u", "ja nao pode treinar mais", "ESCOLHE A REGIAO", "REFORMAR", "Reformar agora?", "o proximo evolui um dia depois", "evolui um dia depois",
    "FALTA PACK", "SOLTAR", "vai para sempre", "A EQUIPA", "nao entrara na equipa", },
+  // ---------------- ZH_TW (繁體中文) ----------------
+  {
+    "正在進化！", "真好吃！", "好喜歡！", "肚子餓了！", "需要洗澡！",
+    "累壞了...", "好難過...", "有點胖了...", "是異色！！", "很開心",
+    "謝謝！珍重再見", "牠離家出走了...", "掰掰！揮手道別...",
+    "蛋", "傳說的蛋！？", "稀有的蛋！", "點一點蛋...", "蛋動了一下！", "快孵化了！",
+    "圖鑑 %u/%u",
+    "%s%s Lv.%u",
+    "要放生 %s 嗎？", "是", "否",
+    "%u 擊", "力量 +%u", "新紀錄！", "最佳：%u", "快猛打！",
+    "分數：%u", "超開心！", "+快樂",
+    "設定時間", "時", "分", "上滑：取消", "語言",
+    "獎牌！", "太棒了！", "連續 %u 天！",
+    "連續 %u  最佳 %u", "親密", "樹果 ???", "紅色樹果", "藍色樹果", "綠色樹果",
+    "%s   年齡 %lu天", "點名稱：改名",
+    "對戰", "攻擊", "防禦", "速度", "體重", "訓練力量",
+    "獎牌 %d/%d", "點擊：返回",
+    "名稱：", "點擊返回",
+    "飽食", "快樂", "體力", "衛生",
+    "最佳 %u",
+    "進度", "Lv.%u", "%u 分後升至 Lv.%u", "進化", "最終型態",
+    "可以進化了！", "各項需達40才能進化",
+    "再 %u 等進化", "照護疏失：%u",
+    "音效開", "音效關",
+    "進化！", "%s 想對你說句話...", "%s 覺得被遺棄了...",
+    "要進化嗎？", "維持原狀", "要道別嗎？", "道別", "繼續相伴",
+    "選擇你的初始夥伴",
+    "缺少精靈圖", "請載入至 SD 卡",
+    "HP", "IV %u",
+    "選單", "設定", "關閉", "隊伍 %u/6", "- 空 -", "%s 加入隊伍了！", "隊伍已滿：選擇要替換的夥伴", "讓牠離開",
+    "能力", "訓練", "力量", "速度", "防禦", "開心照顧就會自然成長",
+    "招式", "- 空 -", "選擇招式", "點擊欄位即可更換", "威力 %u", "變化",
+    "%s 想要學習", "不學習",
+    "%s 使出了 %s", "效果絕佳！", "效果不太理想...", "沒有效果...",
+    "%s 沒有命中！", "擊中要害！", "%s 倒下了！", "混亂傷害了自己！",
+    "%s：%s", "麻痺", "灼傷", "中毒", "睡眠", "冰凍", "混亂",
+    "你贏了！", "你輸了...",
+    "%s 派出了 %s", "去吧，%s！", "道館", "徽章 %u/8", "訓練家",
+    "速度 +%u", "點擊：更換頭像", "累計獲得 %u 枚", "簡單", "困難", "已選 %u/%u", "開戰", "未解鎖", "寶可夢", "打敗了 %s！", "獲得新徽章！", "音量 %u", "箱子 %u/%u", "與 %s 交換：選一格", "箱子", "帶回隊伍", "僅限孵蛋時使用", "連線對戰", "建立", "加入", "搜尋中...", "準備就緒！", "版本不同", "建立或加入", "對手：%u 隻", "對手已離開", "等待對手...", "再戰", "逃跑", "選擇這顆蛋的地區", "%s +%u", "已經訓練到極限了", "選擇你的地區", "引退", "現在讓牠引退嗎？", "下一隻會晚一天進化", "會晚一天進化",
+    "缺少圖包", "放生", "放生後無法找回", "移至隊伍", "不會加入你的隊伍", },
 };
 
 // Nombres de medalla en sus tres longitudes [idioma][medalla].
@@ -252,6 +294,7 @@ static const char *const MED_NAME[LANG_COUNT][MED_COUNT] = {
   { "Lv.10", "Lv.25", "Lv.50", "BEERE", "7 SERIE", "BINDUNG", "ENDFORM", "FIT" },
   { "Lv.10", "Lv.25", "Lv.50", "BACCA", "SERIE 7", "LEGAME", "FORMA MAX", "IN FORMA" },
   { "Niv.10", "Niv.25", "Niv.50", "BAGA", "SEQ 7", "LACO", "FORMA MAX", "EM FORMA" },
+  { "Lv.10", "Lv.25", "Lv.50", "最愛樹果", "連續7天", "滿親密", "最終型態", "健康滿分" },
 };
 static const char *const MED_LBL[LANG_COUNT][MED_COUNT] = {
   { "Nv10", "Nv25", "Nv50", "BAYA", "7DIAS", "VINC", "TOPE", "SANO" },
@@ -260,6 +303,7 @@ static const char *const MED_LBL[LANG_COUNT][MED_COUNT] = {
   { "Lv10", "Lv25", "Lv50", "BEERE", "7TAGE", "BND", "END", "FIT" },
   { "Lv10", "Lv25", "Lv50", "BACCA", "7GG", "LEG", "MAX", "FIT" },
   { "Niv10", "Niv25", "Niv50", "BAGA", "7DIAS", "LACO", "MAX", "FIT" },
+  { "Lv10", "Lv25", "Lv50", "樹果", "7天", "親密", "終態", "健康" },
 };
 static const char *const MED_DSC[LANG_COUNT][MED_COUNT] = {
   { "NIVEL 10", "NIVEL 25", "NIVEL 50", "BAYA HALLADA",
@@ -274,9 +318,16 @@ static const char *const MED_DSC[LANG_COUNT][MED_COUNT] = {
     "SERIE 7 GIORNI", "LEGAME MAX", "FORMA FINALE", "IN FORMA" },
   { "NIVEL 10", "NIVEL 25", "NIVEL 50", "BAGA ACHADA",
     "SEQ 7 DIAS", "LACO MAX", "FORMA FINAL", "EM FORMA" },
+  { "等級 10", "等級 25", "等級 50", "發現最愛樹果",
+    "連續照護7天", "親密度全滿", "達成最終型態", "體態健康" },
 };
 
 const char *T(StrId id) { return STRINGS[gLang][id]; }
+const char *dexName(int16_t dex) {
+  if (dex < 1 || dex > DEX_COUNT) return "";
+  if (gLang == LANG_ZH_TW) return DEX_NAME_ZHTW[dex];
+  return DEX_TBL[dex].name;
+}
 const char *medalName(int i)  { return MED_NAME[gLang][i]; }
 const char *medalLabel(int i) { return MED_LBL[gLang][i]; }
 const char *medalDesc(int i)  { return MED_DSC[gLang][i]; }
