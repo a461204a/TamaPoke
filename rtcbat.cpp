@@ -1,14 +1,47 @@
+#include "batcurve.h"
 #include "rtcbat.h"
-#include "pin_config.h"  // define XPOWERS_CHIP_AXP2101
+#include "clockzone.h"
+#include "pin_config.h"  // defines XPOWERS_CHIP_AXP2101
 #include <Wire.h>
-#include <time.h>
 #include <SensorPCF85063.hpp>
 #include <XPowersLib.h>
+#include <time.h>
+#include <stdio.h>
+#include <string.h>
 
 static SensorPCF85063 rtc;
-static XPowersPMU pmu;
 static bool rtcOk = false;
+
+static XPowersPMU pmu;
 static bool pmuOk = false;
+
+uint32_t rtcCivilToEpoch(int year, int mon, int day, int hour, int min, int sec) {
+  return clockCivilEpoch(year, mon, day, hour, min, sec);
+}
+
+uint32_t rtcCompileFloorEpoch() {
+  static uint32_t cached = 0;
+  if (cached) return cached;
+  const char *months = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  char mon[4] = {0};
+  int d = 0, y = 0, H = 0, M = 0, S = 0;
+  if (sscanf(__DATE__, "%3s %d %d", mon, &d, &y) != 3) {
+    cached = 1767225600UL + 30UL * 86400UL;
+    return cached;
+  }
+  sscanf(__TIME__, "%d:%d:%d", &H, &M, &S);
+  const char *p = strstr(months, mon);
+  int mon1 = p ? (int)(p - months) / 3 + 1 : 1;
+  int64_t sec = (int64_t)rtcCivilToEpoch(y, mon1, d, H, M, S);
+  sec -= (int64_t)2 * 86400;
+  if (sec < 0) sec = 0;
+  cached = (uint32_t)sec;
+  return cached;
+}
+
+bool rtcEpochIsPlausible(uint32_t e) {
+  return clockEpochInWindow(e, rtcCompileFloorEpoch());
+}
 
 bool rtcBegin() {
   rtcOk = rtc.begin(Wire, IIC_SDA, IIC_SCL);
@@ -19,16 +52,10 @@ bool rtcBegin() {
 uint32_t rtcEpoch() {
   if (!rtcOk) return 0;
   RTC_DateTime t = rtc.getDateTime();
-  if (t.getYear() < 2025 || t.getYear() > 2120) return 0;  // sin hora valida
-  struct tm tmv = {};
-  tmv.tm_year = t.getYear() - 1900;
-  tmv.tm_mon = t.getMonth() - 1;
-  tmv.tm_mday = t.getDay();
-  tmv.tm_hour = t.getHour();
-  tmv.tm_min = t.getMinute();
-  tmv.tm_sec = t.getSecond();
-  time_t e = mktime(&tmv);  // TZ por defecto = UTC, consistente con gmtime_r
-  return e > 0 ? (uint32_t)e : 0;
+  if (t.getYear() < 2025 || t.getYear() > 2120) return 0;
+  // PCF85063 stores UTC (rtcSetEpoch writes via gmtime_r), independent of TZ.
+  return rtcCivilToEpoch(t.getYear(), t.getMonth(), t.getDay(),
+                         t.getHour(), t.getMinute(), t.getSecond());
 }
 
 void rtcSetEpoch(uint32_t e) {
@@ -42,42 +69,61 @@ void rtcSetEpoch(uint32_t e) {
 
 bool batBegin() {
   pmuOk = pmu.begin(Wire, AXP2101_SLAVE_ADDRESS, IIC_SDA, IIC_SCL);
-  if (!pmuOk) Serial.println("AXP2101 no detectado");
-  return pmuOk;
+  if (!pmuOk) { Serial.println("AXP2101 no detectado"); return false; }
+  pmu.enableBattVoltageMeasure();
+  pmu.enableBattDetection();  // required so isBatteryConnect() reports accurately
+  pmu.setSysPowerDownVoltage(BAT_HW_CUTOFF_MV);  // 3.1 V hardware backstop
+  return true;
 }
 
-// Enciende la alimentacion de la AMOLED. En la Waveshare 1.75 el panel (OLED VDD)
-// cuelga del rail BLDO1 a 3.3V del AXP2101. El firmware daba por hecho que estaba
-// encendido; si el PMU se resetea (drenaje total), BLDO1 queda OFF y la pantalla
-// se ve negra aunque el resto funcione. Hay que llamarla ANTES de gfx->begin().
+// Enable AMOLED VDD rail (BLDO1 = 3.3V) BEFORE gfx->begin().
 void pmuEnablePanel() {
   if (!pmu.begin(Wire, AXP2101_SLAVE_ADDRESS, IIC_SDA, IIC_SCL)) {
     Serial.println("AXP2101 no detectado (pmuEnablePanel)");
     return;
   }
-  pmu.setBLDO1Voltage(3300);   // OLED VDD
+  pmu.setBLDO1Voltage(3300);
   pmu.enableBLDO1();
 }
 
-// el estado de energia (I2C) se cachea ~2 s: leerlo en cada frame del loop
-// metia trafico I2C inutil y podia oscilar (parpadeo de brillo)
 static uint32_t powerCacheT = 0;
 static int cachedPct = -1;
 static bool cachedCharging = false, cachedUsb = true;
 
+static BatMonitor mon;
+static bool monDischarging = false;
+static uint32_t pollMs = 2000;
+void batSetPollMs(uint32_t ms) { pollMs = ms; }
+
 static void refreshPower() {
   uint32_t now = millis();
-  if (powerCacheT && now - powerCacheT < 2000) return;
+  if (powerCacheT && now - powerCacheT < pollMs) return;
   powerCacheT = now ? now : 1;
   if (!pmuOk) { cachedPct = -1; cachedCharging = false; cachedUsb = true; return; }
-  cachedPct = pmu.isBatteryConnect() ? pmu.getBatteryPercent() : -1;
+  bool conn = pmu.isBatteryConnect();
   cachedCharging = pmu.isCharging();
   cachedUsb = pmu.isVbusIn();
+  bool discharging = conn && !cachedUsb && !cachedCharging;
+  if (discharging != monDischarging) {
+    mon.reset();
+    mon.seed(cachedPct);  // prevent jump up from charge-inflated voltage
+    monDischarging = discharging;
+  }
+  if (discharging) cachedPct = mon.sample((int)pmu.getBattVoltage(), now);
+  else cachedPct = conn ? pmu.getBatteryPercent() : -1;
+  if (cachedPct < 0 && conn) cachedPct = pmu.getBatteryPercent();
 }
 
 int batPercent() { refreshPower(); return cachedPct; }
 bool batCharging() { refreshPower(); return cachedCharging; }
+bool batShouldShutdown() { refreshPower(); return monDischarging && mon.shutdownNeeded(millis()); }
+void batPowerOff() {
+  if (pmuOk) pmu.shutdown();
+  mon.reset();
+}
+int batMillivolts() { return pmuOk ? (int)pmu.getBattVoltage() : 0; }
 bool usbPresent() { refreshPower(); return cachedUsb; }
+bool usbPresentNow() { return pmuOk ? pmu.isVbusIn() : true; }
 
 void pwrSetup() {
   if (!pmuOk) return;
@@ -89,8 +135,11 @@ void pwrSetup() {
 
 bool pwrShortPressed() {
   if (!pmuOk) return false;
-  pmu.getIrqStatus();
-  bool hit = pmu.isPekeyShortPressIrq();
+  // Read INTSTS2 directly: XPowersLib 0.3.3 getIrqStatus() turns a failed I2C
+  // read (-1) into 0xFF, mimicking a short PWR press (upstream #47).
+  int st = pmu.readRegister(XPOWERS_AXP2101_INTSTS2);
+  if (st < 0) return false;
+  bool hit = st & (XPOWERS_AXP2101_PKEY_SHORT_IRQ >> 8);
   if (hit) pmu.clearIrqStatus();
   return hit;
 }

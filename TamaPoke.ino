@@ -34,6 +34,15 @@
 #include "i18n.h"
 #include "ui_text.h"
 #include "audio.h"
+#include "power.h"
+#include "batcurve.h"
+#include "clockzone.h"
+#ifdef ESP32
+#include "nettime.h"
+#include "bttime.h"
+#include <esp_sleep.h>
+#include <driver/gpio.h>
+#endif
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
@@ -186,7 +195,8 @@ uint32_t gameOverUntil = 0;
 #define GAME_MS 20000UL
 uint32_t gameUntil = 0;
 float ballX, ballY, ballVX, ballVY, gamePetX;
-uint8_t gameScore, gameMisses;
+uint16_t gameScore;
+uint8_t gameMisses;
 float hitX, hitY;             // ultimo golpe (anillo de impacto)
 uint32_t hitTime = 0;
 bool gameNewHi = false;
@@ -651,6 +661,51 @@ uint32_t lastRender = 0;
 // proteccion del AMOLED: atenuado por inactividad
 uint32_t lastInteract = 0;
 uint8_t dimStage = 0;        // 0 despierto, 1 atenuado (90s), 2 casi apagado (5min)
+uint8_t userDim = 0;         // 0=high (100%), 1=med (60%), 2=low (30%)
+static bool gTimeResyncReq = false;
+static bool gBtFallbackPending = false;
+static uint32_t gClockLiveAnchor = 0;
+static uint32_t gClockLiveMs = 0;
+static void loadUserDim() {
+  Preferences p;
+  p.begin("tamapoke", true);
+  uint8_t v = p.getUChar("dim", 0);
+  p.end();
+  userDim = (v < BRIGHT_LEVELS) ? v : 0;
+}
+static void saveUserDim(uint8_t v) {
+  userDim = v % BRIGHT_LEVELS;
+  Preferences p;
+  p.begin("tamapoke", false);
+  p.putUChar("dim", userDim);
+  p.end();
+}
+void requestTimeResync() { gTimeResyncReq = true; }
+static PowerCtx makePowerCtx(uint32_t now) {
+  PowerCtx c;
+  c.idleMs = idleSince(now, lastInteract);
+  c.screenOff = screenOff;
+  c.sleeping = pet.sleeping;
+  c.gameOpen = gameOpen || sackOpen || spdOpen;
+  c.usb = usbPresent();
+  c.charging = batCharging();
+  c.batPct = batPercent();
+  c.userDim = userDim;
+  return c;
+}
+static void applyNetEpoch(uint32_t e) {
+  if (!e) return;
+  rtcSetEpoch(e);
+  // Avoid double-counting live minutes already aged via Pet::update().
+  uint32_t offMin = clockOfflineMinutes(gClockLiveAnchor, e, millis() - gClockLiveMs);
+  if (offMin >= 2) {
+    pet.syncClock(e);
+  } else {
+    pet.setClock(e);
+  }
+  gClockLiveAnchor = e;
+  gClockLiveMs = millis();
+}
 bool swallowGesture = false; // el toque que despierta no acciona nada
 uint32_t holdStart = 0;     // pulsacion larga sobre el bicho
 uint32_t confirmUntil = 0;  // dialogo "soltar?" activo hasta este millis
@@ -669,6 +724,8 @@ void setup() {
   Serial.setTxTimeoutMs(0);
   Serial.printf("TamaPoke fw v%s\n", FW_VERSION);
   bootReport();   // why the last run ended, and what it was doing
+  clockZoneBegin();
+  loadUserDim();
   loadLang();  // idioma guardado (ES por defecto)
   Wire.begin(IIC_SDA, IIC_SCL);
   // CST9217 (tactil), AXP2101 (PMU) y PCF85063 (RTC) comparten este bus I2C.
@@ -719,10 +776,20 @@ void setup() {
     Serial.println("RTC sin hora: sembrado, sin progresion offline esta vez");
   }
   pet.syncClock(e);
+  gClockLiveAnchor = e;
+  gClockLiveMs = millis();
 
   audioBegin();  // ES8311 + I2S + amplificador (suena un jingle de arranque)
 
   lastInteract = millis();
+#ifdef ESP32
+  // Optional background time sync (opt-in: does nothing if neither Wi-Fi nor BLE is configured).
+  if (netTimeHasCreds()) {
+    if (!netTimeStartAsync() && btTimeHasBond()) gBtFallbackPending = true;
+  } else if (btTimeHasBond()) {
+    btTimeStart(45000, false);
+  }
+#endif
 }
 
 // carga/descarga el sprite de SD cuando cambia la especie
@@ -800,7 +867,15 @@ void loop() {
     }
   }
 
-  // pulsacion corta del PWR: pantalla on/off
+  // Safe low-battery shutdown (< 3.30 V sustained for 30 s while discharging)
+  if (batShouldShutdown()) {
+    Serial.println("BAT: low voltage cutoff -> saving & powering off");
+    pet.saveNow();
+    delay(50);
+    batPowerOff();
+  }
+
+  // Short PWR press: screen on/off (when off, ONLY PWR wakes it to prevent pocket touches)
   static uint32_t lastPwr = 0;
   if (now - lastPwr > 250) {
     lastPwr = now;
@@ -812,6 +887,39 @@ void loop() {
   }
 
   updateBrightness(now);
+  PowerCtx pctx = makePowerCtx(now);
+  batSetPollMs(powerCacheMs(pctx));
+  audioSetSleeping(pet.sleeping || screenOff);
+  audioSetIdle(!amplifierWanted(pctx));
+
+#ifdef ESP32
+  bool lanRadioActive = lanOpen || btlLink;
+  if (gTimeResyncReq) {
+    gTimeResyncReq = false;
+    if (!lanRadioActive && !netTimeBusy()) {
+      if (btTimeBusy()) btTimeStop();
+      if (netTimeHasCreds()) {
+        if (!netTimeStartAsync() && btTimeHasBond()) btTimeStart(45000, false);
+      } else if (btTimeHasBond()) {
+        btTimeStart(45000, false);
+      }
+    }
+  }
+  uint32_t ntpEp = 0;
+  NetTimeAsync nt = netTimeAsyncTake(&ntpEp);
+  if (nt == NT_OK && ntpEp) {
+    applyNetEpoch(ntpEp);
+    gBtFallbackPending = false;
+  } else if (nt == NT_FAIL) {
+    if (btTimeHasBond() && !lanRadioActive) gBtFallbackPending = true;
+  }
+  if (gBtFallbackPending && !netTimeBusy() && !lanRadioActive) {
+    gBtFallbackPending = false;
+    btTimeStart(45000, false);
+  }
+  if (lanRadioActive && btTimeBusy()) btTimeStop();
+  btTimePoll();
+#endif
 
   // vuelca el autoguardado periodico SOLO con la pantalla atenuada/apagada o
   // durmiendo: la escritura a NVS congela ~1s ambos cores (caché de flash off),
@@ -841,9 +949,26 @@ void loop() {
   // 85 ms en juego/saco: margen seguro para que el redibujado no pise el envio
   // DMA del frame anterior (a 40-65 ms solapaba y causaba flashes negros; con
   // sprites grandes el dibujo tarda mas, asi que se deja colchon)
-  if (now - lastRender >= (uint32_t)((gameOpen || sackOpen || spdOpen) ? 85 : 100)) {
+  uint32_t frameMs = frameIntervalMs(pctx);
+  if (frameMs > 0 && now - lastRender >= frameMs) {
     lastRender = now;
     render();
+  } else {
+#ifdef ESP32
+    bool radioBusy = netTimeBusy() || btTimeBusy() || lanOpen || btlLink;
+    if (lightSleepAllowed(pctx) && !radioBusy && !audioBusy() && !usbPresentNow()) {
+      esp_sleep_enable_timer_wakeup((uint64_t)POWER_SLEEP_MS * 1000ULL);
+      // Only let touch wake from auto-dim (DIM_OFF); PWR-off stays locked until PWR wakes it.
+      if (!screenOff) {
+        gpio_wakeup_enable((gpio_num_t)TP_INT, GPIO_INTR_LOW_LEVEL);
+        esp_sleep_enable_gpio_wakeup();
+      }
+      esp_light_sleep_start();
+      if (!screenOff) gpio_wakeup_disable((gpio_num_t)TP_INT);
+    } else {
+      delay(idleDelayMs(pctx));
+    }
+#endif
   }
 }
 
@@ -853,12 +978,9 @@ void updateBrightness(uint32_t now) {
   if (pet.evolving() || pet.ceremony || pet.eating() || pet.showHeart()) {
     lastInteract = now;
   }
-  uint32_t idle = now - lastInteract;
-  dimStage = (idle > 300000) ? 2 : (idle > 90000) ? 1 : 0;
-  uint8_t target = pet.sleeping ? 25 : (usbPresent() ? 180 : 145);
-  if (dimStage == 1) target = pet.sleeping ? 10 : 60;
-  else if (dimStage == 2) target = 8;
-  if (screenOff) target = 0;
+  PowerCtx pctx = makePowerCtx(now);
+  dimStage = dimStageFor(pctx.idleMs);
+  uint8_t target = brightnessFor(pctx);
   static uint8_t current = 255;
   if (target != current) {
     current = target;
@@ -874,6 +996,13 @@ void handleSerial() {
   line.trim();
   if (line.length() == 0) return;
   if (sdSerialCommand(line)) return;
+#ifdef ARDUINO
+  if (clockZoneSerialCommand(line)) return;
+#endif
+#ifdef ESP32
+  if (netSerialCommand(line)) return;
+  if (btSerialCommand(line)) return;
+#endif
 
   if (line == "HATCH") {
     pet.eggTap(); pet.eggTap(); pet.eggTap();
@@ -1143,8 +1272,19 @@ void handleTouch() {
   // solo tocamos el bus si el chip aviso por INT o si el dedo sigue abajo (hay
   // que detectar el levantamiento). Leer el CST9217 dormido se colgaba ~1s y
   // congelaba el loop entero; SensorLib no respeta el timeout de Wire.
+  // When turned off via PWR button, ignore all touches (pocket lock).
+  if (screenOff) {
+    gTouchIrq = false;
+    wasPressed = false;
+    return;
+  }
   if (!gTouchIrq && !wasPressed) return;
   gTouchIrq = false;
+#ifdef ESP32
+  // Address-only probe avoids a 1000 ms SensorLib hang on a dozing CST9217 (v1.11).
+  Wire.beginTransmission(0x5A);
+  if (Wire.endTransmission() != 0) return;
+#endif
   int16_t x, y;
   bool pressed = touch.getPoint(&x, &y, 1) > 0;
 
@@ -2023,7 +2163,9 @@ uint16_t lerp565(uint16_t a, uint16_t b, int i, int n) {
 // hora del dia 0-23 (de la hora real cacheada cada 30s; 13 si no hay reloj)
 int sceneHour() {
   uint32_t e = pet.lastSeenEpoch;
-  return e ? (int)((e / 3600) % 24) : 13;
+  if (!e) return 13;
+  struct tm lt = {};
+  return clockLocalTime(e, lt) ? lt.tm_hour : (int)((e / 3600) % 24);
 }
 
 // suelo de cada bioma de dia (de noche se mezcla hacia el azul nocturno)
@@ -2812,16 +2954,17 @@ void drawCardStat(int y, const char *label, uint16_t val, uint16_t maxBar,
 
 void openClock() {
   uint32_t e = pet.lastSeenEpoch ? pet.lastSeenEpoch : rtcEpoch();
-  clockH = (e / 3600) % 24;
-  clockM = (e / 60) % 60;
+  clockEditFields(e, clockH, clockM);
   clockOpen = true;
 }
 
 void applyClock() {
   uint32_t base = pet.lastSeenEpoch ? pet.lastSeenEpoch : rtcEpoch();
-  uint32_t e = (base / 86400) * 86400 + (uint32_t)clockH * 3600 + (uint32_t)clockM * 60;
+  uint32_t e = clockEditEpoch(base, clockH, clockM);
   rtcSetEpoch(e);
   pet.setClock(e);
+  gClockLiveAnchor = e;
+  gClockLiveMs = millis();
   clockOpen = false;
 }
 
@@ -2848,6 +2991,7 @@ void drawClockBtn(int x, int y, const char *l) {
 void renderClock() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  drawBatteryOn(true);
   uiSetColor(UI_INK);
   uiSetSize(3);
   uiSetCursor(CX - uiWHalf(T(S_SET_TIME)), 44);
@@ -2916,11 +3060,21 @@ void renderClock() {
   uiSetCursor(LANG_PILL_X + (LANG_PILL_W - uiW(lp)) / 2, LANG_PILL_Y + 8);
   uiPrint(lp);
 
-  gfx->fillRoundRect(133, 340, 200, 48, 14, UI_BAR_OK);
+  gfx->fillRoundRect(104, 340, 140, 48, 14, UI_BAR_OK);
   uiSetColor(UI_BG_DAY);
   uiSetSize(3);
-  uiSetCursor(CX - 18, 352);
+  uiSetCursor(104 + (140 - 36) / 2, 352);
   uiPrint("OK");
+
+  // 3-level brightness button (HIGH / MED / LOW)
+  static const StrId BRI_STR[BRIGHT_LEVELS] = { S_BRI_HIGH, S_BRI_MED, S_BRI_LOW };
+  const char *bl = T(BRI_STR[userDim % BRIGHT_LEVELS]);
+  gfx->fillRoundRect(258, 340, 104, 48, 14, UI_WHITE);
+  gfx->drawRoundRect(258, 340, 104, 48, 14, UI_INK);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(258 + (104 - uiW(bl)) / 2, 356);
+  uiPrint(bl);
 
   uiSetColor(UI_TRACK);
   uiSetSize(2);
@@ -2966,7 +3120,15 @@ void clockTap(int16_t x, int16_t y) {
       return;
     }
   }
-  if (y >= 340 && y <= 388 && x >= 133 && x <= 333) { applyClock(); return; }
+  if (y >= 340 && y <= 388) {
+    if (x >= 104 && x <= 244) { applyClock(); return; }
+    if (x >= 258 && x <= 362) {
+      saveUserDim((uint8_t)((userDim + 1) % BRIGHT_LEVELS));
+      updateBrightness(millis());
+      sfxPlay(SFX_TAP);
+      return;
+    }
+  }
 }
 
 // llama + numero de racha arriba a la izquierda
@@ -5713,19 +5875,24 @@ void galleryTap(int16_t x, int16_t y) {
   galleryPmd.load(dex, pet.isShinyRegistered(dex));
 }
 
-void drawBattery() {
+void drawBatteryOn(bool lightBg) {
   int pc = batPercent();
-  if (pc < 0) return;  // sin bateria conectada
-  int x = CX - 14, y = 12, w = 24, h = 11;
+  if (pc < 0) return;  // no battery connected
   bool charging = batCharging();
+  uint16_t ink = lightBg ? UI_INK : inkColor();
   uint16_t col = charging ? UI_BAR_OK
-                 : (pc >= 40) ? inkColor()
+                 : (pc >= 40) ? ink
                  : (pc >= 15) ? UI_BAR_WARN
                               : UI_BAR_BAD;
+  char pct[8];
+  snprintf(pct, sizeof(pct), "%d%%", pc);
+  int tw = uiTextWidth(pct, 1);
+  int w = 24, h = 11, gap = 5;
+  int totalW = w + 3 + gap + tw;
+  int x = CX - totalW / 2, y = 12;
   gfx->drawRoundRect(x, y, w, h, 2, col);
-  gfx->fillRect(x + w, y + 3, 3, 5, col);  // borne
+  gfx->fillRect(x + w, y + 3, 3, 5, col);  // terminal
   if (charging) {
-    // rayo de carga (zigzag) en vez de la barra de nivel
     uint16_t bolt = C565(0xff, 0xd9, 0x4a);
     int bx = x + w / 2;
     gfx->fillTriangle(bx + 3, y + 1, bx - 4, y + 6, bx + 1, y + 6, bolt);
@@ -5734,7 +5901,12 @@ void drawBattery() {
     int fw = (w - 4) * pc / 100;
     if (fw > 0) gfx->fillRect(x + 2, y + 2, fw, h - 4, col);
   }
+  uiSetSize(1);
+  uiSetColor(ink);
+  uiSetCursor(x + w + 3 + gap, y + 2);
+  uiPrint(pct);
 }
+void drawBattery() { drawBatteryOn(false); }
 
 void drawHeader(const char *name, uint16_t nameColor, const char *msg) {
   drawBattery();

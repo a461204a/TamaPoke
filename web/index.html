@@ -86,10 +86,16 @@
 
   <h2><span class="num">2</span>Load the sprites onto the microSD</h2>
   <div class="step">
-    <p>Put a microSD into the board (it formats itself). Press <b>Connect board</b>,
+    <p>Put a FAT32 microSD into the board. Press <b>Connect board</b>,
        then a region. Any one of them works on its own — pick Johto or Hoenn if
        that is the game you want — and the others can be added later without
        redoing this one. Kanto is simply the usual place to start.</p>
+    <div id="format" hidden style="margin:12px 0;padding:12px;border:1px solid #d97706;border-radius:8px;background:#fffbeb">
+      <p style="margin:0 0 8px"><b>microSD card could not be read.</b>
+         Make sure a card is inserted. If it needs formatting to FAT32, click below
+         (<b>this erases everything on the card</b>).</p>
+      <button id="doformat">Format card (FAT32) and erase it</button>
+    </div>
     <p class="note">⏱️ <b>This part is slow, and that is normal.</b> The sprites go over
        the USB serial link, so Kanto's 40 MB takes roughly <b>10–15 minutes</b>. Leave the
        tab open and the card in. The progress bar moves the whole time.</p>
@@ -125,7 +131,9 @@
      Pokémon is a ™ of Nintendo / Game Freak. Non-commercial project.</p>
 </div>
 
-<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js"></script>
+<script type="module" crossorigin="anonymous"
+        integrity="sha384-9XfyvAabgkISlB/Xb3OpshGKpZx0TOt5Mmu78SeiNU3so/p4o2s9m66vy6Utdnom"
+        src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js"></script>
 <script>
 const log = (m) => { const el = document.getElementById('log'); el.style.display='block';
   el.textContent += m + '\n'; el.scrollTop = el.scrollHeight; };
@@ -207,12 +215,48 @@ document.getElementById('connect').onclick = async () => {
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
     lineBuf = '';
-    log('Connected. Press "Load sprites".');
-    for (const b of document.querySelectorAll('[data-region]')) b.disabled = false;
-    document.getElementById('files').disabled = false;
-    probeRegions();      // grey out any region that has no bundle to download
+    log('Connected.');
+    // Check whether the board could mount the card; never auto-format at boot.
+    await writer.write(enc.encode('SDINFO\n'));
+    let ready = true, canFormat = false;
+    const sdDeadline = Date.now() + 3000;
+    while (Date.now() < sdDeadline) {
+      const l = await readLine(sdDeadline - Date.now());
+      if (l === null || l === 'DONE' || l === 'ERR') break;
+      if (/\bready=0\b/.test(l)) ready = false;
+      if (/\bcanformat=1\b/.test(l)) canFormat = true;
+    }
+    if (!ready && canFormat) {
+      document.getElementById('format').hidden = false;
+      log('Card not readable. Use "Format card (FAT32)" if you want to erase and format it.');
+    } else {
+      log('Press a region to load sprites.');
+      for (const b of document.querySelectorAll('[data-region]')) b.disabled = false;
+      document.getElementById('files').disabled = false;
+      probeRegions();      // grey out any region that has no bundle to download
+    }
     document.getElementById('connect').disabled = true;
   } catch (e) { log('Could not connect: ' + e.message); }
+};
+
+document.getElementById('doformat').onclick = async () => {
+  if (!confirm('This will ERASE everything on the microSD card and format it as FAT32. Continue?')) return;
+  const btn = document.getElementById('doformat');
+  btn.disabled = true;
+  try {
+    log('Formatting microSD as FAT32...');
+    await writer.write(enc.encode('SDFORMAT\n'));
+    if (await waitFor('DONE', 60000)) {
+      document.getElementById('format').hidden = true;
+      log('Card formatted. Press a region to load sprites.');
+      for (const b of document.querySelectorAll('[data-region]')) b.disabled = false;
+      document.getElementById('files').disabled = false;
+      probeRegions();
+    } else {
+      log('Could not format it. Check that a card is inserted, restart the board and reload.');
+    }
+  } catch (e) { log('Could not format it: ' + e.message); }
+  btn.disabled = false;
 };
 
 // One bundle per region. Kanto alone is ~40 MB and all three would be ~100 MB,

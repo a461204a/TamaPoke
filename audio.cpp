@@ -21,7 +21,26 @@
 static I2SClass i2s;
 static bool gReady = false;
 static bool gOn = true;
+static bool gSleeping = false;
+static bool gIdle = false;
+static uint32_t gAmpHoldUntil = 0;
+static bool gAmpHold = false;
+static uint32_t gAmpOnAt = 0;
 static QueueHandle_t gQ = nullptr;
+
+// Keep NS4150B PA powered while audio is enabled, pet is awake, and user is active
+// (or holding for an idle alert) so short SFX aren't swallowed by amp startup time.
+static void updateAmplifierPower() {
+  if (gAmpHold && (int32_t)(gAmpHoldUntil - millis()) <= 0) gAmpHold = false;
+  bool idleOff = gIdle && !gAmpHold;
+  static int last = -1;
+  int want = (gReady && gOn && !gSleeping && !idleOff) ? HIGH : LOW;
+  if (want != last) {
+    last = want;
+    if (want == HIGH) gAmpOnAt = millis();
+    digitalWrite(PA, want);
+  }
+}
 
 // ---- I2C del códec ----
 static bool esW(uint8_t reg, uint8_t val) {
@@ -185,19 +204,22 @@ static void audioTask(void *) {
   uint16_t mi1 = 0, mi2 = 0;
   uint32_t at1 = 0, at2 = 0, clock = 0;
   uint8_t playing = MUS_NONE;
-  bool ampOn = false;
 
   for (;;) {
     uint8_t m = gMusic;
     bool wantAudio = (m != MUS_NONE) || gSyn.busy();
-    if (!gOn || !gReady) { gSyn.allOff(); m = MUS_NONE; wantAudio = false; }
+    if (!gOn || !gReady || gSleeping) { gSyn.allOff(); m = MUS_NONE; wantAudio = false; }
+    updateAmplifierPower();
 
     // An effect always wins the melody voice. With three voices a cue that
     // mixed politely underneath would just be mud; cutting through is both
     // simpler and the right priority.
     if (xQueueReceive(gQ, &id, wantAudio ? 0 : pdMS_TO_TICKS(40)) == pdTRUE) {
-      if (gOn && gReady && id < SFX_COUNT) {
-        if (!ampOn) { digitalWrite(PA, HIGH); delay(6); ampOn = true; }
+      if (gOn && gReady && !gSleeping && id < SFX_COUNT) {
+        updateAmplifierPower();
+        // NS4150B needs >8 ms to settle after power-up; wait up to 50 ms so short taps aren't clipped.
+        int32_t since = (int32_t)(millis() - gAmpOnAt);
+        if (since >= 0 && since < 50) vTaskDelay(pdMS_TO_TICKS(50 - since));
         const SfxDef &d = SFX[id];
         for (uint8_t i = 0; i < d.len; i++) {
           uint16_t f = hzToGb(d.n[i].f);
@@ -215,13 +237,12 @@ static void audioTask(void *) {
     }
 
     if (m == MUS_NONE) {
-      if (ampOn && !gSyn.busy()) { digitalWrite(PA, LOW); ampOn = false; }
       playing = MUS_NONE; mi1 = mi2 = 0; at1 = at2 = clock = 0;
       continue;
     }
 
     if (m != playing) { playing = m; mi1 = mi2 = 0; at1 = at2 = clock = 0; }
-    if (!ampOn) { digitalWrite(PA, HIGH); delay(6); ampOn = true; }
+    updateAmplifierPower();
 
     // 0 = the gym leader battle, 3 = the victory fanfare. Winning used to play
     // index 2, which is the WILD BATTLE theme -- so a win sounded like the fight
@@ -286,20 +307,42 @@ void audioBegin() {
   p.end();
 
   gReady = true;
+  updateAmplifierPower();
   gQ = xQueueCreate(8, sizeof(uint8_t));
   xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 1, nullptr, 0);
   sfxPlay(SFX_HATCH);  // jingle de arranque (confirma que suena)
 }
 
+bool audioBusy() { return gAmpHold && (int32_t)(gAmpHoldUntil - millis()) > 0; }
+
 void sfxPlay(uint8_t id) {
-  if (gReady && gOn && gQ) xQueueSend(gQ, &id, 0);  // descarta si la cola esta llena
+  if (gReady && gOn && gQ) {
+    if (gIdle) {  // keep PA awake for 4 s so idle notifications are audible
+      gAmpHoldUntil = millis() + 4000;
+      gAmpHold = true;
+      updateAmplifierPower();
+    }
+    xQueueSend(gQ, &id, 0);  // descarta si la cola esta llena
+  }
 }
 
 void audioSetEnabled(bool on) {
   gOn = on;
+  updateAmplifierPower();
   Preferences p;
   p.begin("tamapoke", false);
   p.putBool("snd", on);
   p.end();
 }
 bool audioEnabled() { return gOn; }
+
+void audioSetSleeping(bool sleeping) {
+  if (gSleeping == sleeping) return;
+  gSleeping = sleeping;
+  updateAmplifierPower();
+}
+
+void audioSetIdle(bool idle) {
+  gIdle = idle;
+  updateAmplifierPower();
+}

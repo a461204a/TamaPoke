@@ -126,13 +126,21 @@ bool batBegin() { return true; }
 void pmuEnablePanel() {}
 int batPercent() { return 87; }
 bool batCharging() { return false; }
+int batMillivolts() { return 4050; }
+void batSetPollMs(uint32_t) {}
+bool batShouldShutdown() { return false; }
+void batPowerOff() {}
 bool usbPresent() { return true; }
+bool usbPresentNow() { return true; }
 void pwrSetup() {}
 bool pwrShortPressed() { return false; }
 
 // --- audio (silent) ---
 void audioBegin() {}
 void sfxPlay(uint8_t) {}
+void audioSetSleeping(bool) {}
+void audioSetIdle(bool) {}
+bool audioBusy() { return false; }
 // no radio here; the protocol itself is exercised by tests/link_test.cpp
 struct Link;
 // No radio here at all, which is why lossy_test drives Link directly instead
