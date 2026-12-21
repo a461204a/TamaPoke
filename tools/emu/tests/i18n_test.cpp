@@ -19,6 +19,8 @@ void sfxPlay(uint8_t) {}
 #include "i18n.h"
 #include "ui_text.h"
 #include "dex.h"
+#include "moves.h"
+#include "trainers.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -37,6 +39,17 @@ static std::string extractFmts(const char *s) {
     out += f + ",";
   }
   return out;
+}
+
+static void checkGlyphs(const char *label, int id, const char *s, int &bad) {
+  if (!s || !s[0]) { printf("EMPTY_%s  #%d\n", label, id); bad++; return; }
+  const char *p = s;
+  while (uint32_t cp = uiUtf8Next(&p)) {
+    if (cp >= 0x80 && uiZhGlyphIndex(cp) < 0) {
+      printf("MISSING_%s_GLYPH  #%d U+%04X in \"%s\"\n", label, id, cp, s);
+      bad++;
+    }
+  }
 }
 
 int main() {
@@ -67,19 +80,19 @@ int main() {
       }
     }
   }
-  // Verify every localized Pokédex name (#1..#DEX_COUNT) has full glyph coverage.
   setLang(LANG_ZH_TW);
-  for (int d = 1; d <= DEX_COUNT; d++) {
-    const char *nm = dexName(d);
-    if (!nm || !nm[0]) { printf("EMPTY_DEX  #%d\n", d); bad++; continue; }
-    const char *p = nm;
-    while (uint32_t cp = uiUtf8Next(&p)) {
-      if (cp >= 0x80 && uiZhGlyphIndex(cp) < 0) {
-        printf("MISSING_DEX_GLYPH  #%d U+%04X in \"%s\"\n", d, cp, nm);
-        bad++;
-      }
+  for (int d = 1; d <= DEX_COUNT; d++) checkGlyphs("DEX", d, dexName(d), bad);
+  for (int m = 1; m < MOVE_COUNT; m++) checkGlyphs("MOVE", m, moveName(m), bad);
+  for (int t = 0; t < TYPE_COUNT; t++) checkGlyphs("TYPE", t, typeNameLoc(t), bad);
+  for (int r = 0; r < REGION_COUNT; r++) checkGlyphs("REGION", r, regionNameLoc(r), bad);
+  for (int r = 0; r < GYM_REGIONS; r++) {
+    for (int i = 0; i < TRAINER_COUNT; i++) {
+      checkGlyphs("TRAINER", r * 100 + i, trainerNameLoc(r, i), bad);
+      checkGlyphs("PLACE", r * 100 + i, trainerPlaceLoc(r, i), bad);
     }
   }
-  printf("%s: %d languages x %d strings + %d dex names\n", bad ? "FAIL" : "PASS", LANG_COUNT, STR_COUNT, DEX_COUNT);
+  printf("%s: %d languages x %d strings + %d dex + %d moves + %d types + %d regions + %d trainers\n",
+         bad ? "FAIL" : "PASS", LANG_COUNT, STR_COUNT, DEX_COUNT, MOVE_COUNT - 1,
+         TYPE_COUNT, REGION_COUNT, GYM_REGIONS * TRAINER_COUNT);
   return bad ? 1 : 0;
 }

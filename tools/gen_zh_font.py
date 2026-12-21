@@ -19,6 +19,8 @@ FONT_INDEX = 2  # WenQuanYi Zen Hei Sharp
 SCAN_FILES = [
     os.path.join(ROOT, "i18n.cpp"),
     os.path.join(ROOT, "dex_names_zhtw.h"),
+    os.path.join(ROOT, "move_names_zhtw.h"),
+    os.path.join(ROOT, "trainer_names_zhtw.h"),
     os.path.join(ROOT, "TamaPoke.ino"),
 ]
 

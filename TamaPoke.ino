@@ -1279,9 +1279,9 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   uiSetSize(2);
   uiSetCursor(CX - uiWHalf(head), 40);
   uiPrint(head);
-  char ty[24];
-  if (d.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeName(d.type1));
-  else snprintf(ty, sizeof(ty), "%s/%s", typeName(d.type1), typeName(d.type2));
+  char ty[40];
+  if (d.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeNameLoc(d.type1));
+  else snprintf(ty, sizeof(ty), "%s/%s", typeNameLoc(d.type1), typeNameLoc(d.type2));
   uiSetColor(UI_TRACK);
   uiSetSize(1);
   uiSetCursor(CX - uiWHalf(ty), 64);
@@ -1651,8 +1651,35 @@ void onSwipe(int dir) {
   }
 }
 
+static const char *const LANG_CODES[LANG_COUNT] = { "ES", "EN", "FR", "DE", "IT", "PT", "繁中" };
+
+#define START_LANG_W 112
+#define START_LANG_H 34
+#define START_LANG_X (CX - START_LANG_W / 2)
+#define START_LANG_Y 368
+static void drawStartLangPill() {
+  gfx->fillRoundRect(START_LANG_X, START_LANG_Y, START_LANG_W, START_LANG_H, 10, UI_WHITE);
+  gfx->drawRoundRect(START_LANG_X, START_LANG_Y, START_LANG_W, START_LANG_H, 10, UI_INK);
+  char lp[16];
+  snprintf(lp, sizeof(lp), "%s >", LANG_CODES[gLang]);
+  uiSetColor(UI_INK);
+  uiSetSize(2);
+  uiSetCursor(START_LANG_X + (START_LANG_W - uiW(lp)) / 2, START_LANG_Y + 9);
+  uiPrint(lp);
+}
+static bool startLangPillTap(int16_t x, int16_t y) {
+  if (x >= START_LANG_X && x < START_LANG_X + START_LANG_W &&
+      y >= START_LANG_Y && y < START_LANG_Y + START_LANG_H) {
+    setLang((Lang)((gLang + 1) % LANG_COUNT));
+    sfxPlay(SFX_TAP);
+    return true;
+  }
+  return false;
+}
+
 void onTap(int16_t x, int16_t y) {
   if (pet.awaitingStarter()) {  // primera partida: region y luego inicial
+    if (startLangPillTap(x, y)) return;
     if (!starterRegionDone) {
       int r = regionPickTap(x, y, RPICK_FOR_START);
       if (r >= 0) {
@@ -2113,6 +2140,7 @@ void renderStarterSelect() {
     uiSetCursor(178, ry + 24);
     uiPrint(dexName(d));
   }
+  drawStartLangPill();
   gfx->flush();
 }
 
@@ -2816,7 +2844,6 @@ void drawClockBtn(int x, int y, const char *l) {
 #define VOL_MINUS_X 146
 #define VOL_PLUS_X 276
 #define VOL_BTN_W 48
-static const char *const LANG_CODES[LANG_COUNT] = { "ES", "EN", "FR", "DE", "IT", "PT", "繁中" };
 
 void renderClock() {
   gfx->fillScreen(RGB565_BLACK);
@@ -3059,9 +3086,9 @@ void renderCardStats() {
   // typing, in the accent colour of the species (English in every language,
   // same as the species names themselves)
   const DexEntry &de = DEX_TBL[pet.speciesId];
-  char ty[24];
-  if (de.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeName(de.type1));
-  else snprintf(ty, sizeof(ty), "%s/%s", typeName(de.type1), typeName(de.type2));
+  char ty[40];
+  if (de.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeNameLoc(de.type1));
+  else snprintf(ty, sizeof(ty), "%s/%s", typeNameLoc(de.type1), typeNameLoc(de.type2));
   uiSetColor(de.accent);
   uiSetSize(2);
   uiSetCursor(CX - uiWHalf(ty), 76);
@@ -3083,7 +3110,7 @@ void renderCardStats() {
 // A filled chip in the type's own colour, label in whichever of black/white
 // reads on it. Returns its width so a caller can lay out beside it.
 int drawTypeChip(int x, int y, uint8_t type) {
-  const char *nm = typeName(type);
+  const char *nm = typeNameLoc(type);
   int w = uiTextWidth(nm, 1) + 10;
   gfx->fillRoundRect(x, y, w, 15, 4, typeColor(type));
   uiSetSize(1);
@@ -3107,7 +3134,7 @@ void drawMoveRow(int y, uint8_t mv, bool highlight, int16_t dex) {
   uiSetColor(UI_INK);
   uiSetSize(2);
   uiSetCursor(82, y + 8);
-  uiPrint(m.name);
+  uiPrint(moveName(mv));
   // There is no per-type palette (DexEntry.accent is per species), and inventing
   // one by hand would duplicate what gen_dex.py generates. Colouring same-type
   // moves in the species accent is more useful anyway: STAB is a 1.5x damage
@@ -3121,9 +3148,9 @@ void drawMoveRow(int y, uint8_t mv, bool highlight, int16_t dex) {
     uiSetColor(DEX_TBL[dex].accent);
     uiSetSize(1);
     uiSetCursor(82 + cw + 6, y + 33);
-    uiPrint("STAB");
+    uiPrint(T(S_STAB));
   }
-  char pw[16];
+  char pw[32];
   if (m.cat == MC_STATUS) snprintf(pw, sizeof(pw), "%s", T(S_MOVE_STATUS));
   else snprintf(pw, sizeof(pw), T(S_MOVE_PWR), m.power);
   uiSetColor(stab ? DEX_TBL[dex].accent : UI_INK);
@@ -3290,8 +3317,8 @@ static void btlNarrate(const Combatant &actor, const Combatant &target, const Tu
   if (lg.skipped) return;
   btlSfxFor(lg);
   if (lg.hurtSelf) { btlSay(T(S_BTL_HURTSELF)); return; }
-  if (lg.charged) { btlSay(T(S_BTL_USED), dispCombatantName(actor), MOVE_TBL[lg.move].name); return; }
-  if (lg.move) btlSay(T(S_BTL_USED), dispCombatantName(actor), MOVE_TBL[lg.move].name);
+  if (lg.charged) { btlSay(T(S_BTL_USED), dispCombatantName(actor), moveName(lg.move)); return; }
+  if (lg.move) btlSay(T(S_BTL_USED), dispCombatantName(actor), moveName(lg.move));
   if (lg.missed) { btlSay(T(S_BTL_MISS), dispCombatantName(actor)); return; }
   if (lg.immune) { btlSay(T(S_BTL_IMMUNE)); return; }
   if (lg.crit) btlSay(T(S_BTL_CRIT));
@@ -3490,8 +3517,8 @@ static void btlApplyResult() {
   btlFoe.ailment = r.hostAil;
 
   btlMsgCount = 0;
-  if (r.hostMove) btlSay(T(S_BTL_USED), dispCombatantName(btlFoe), MOVE_TBL[r.hostMove].name);
-  if (r.guestMove) btlSay(T(S_BTL_USED), dispCombatantName(btlYou), MOVE_TBL[r.guestMove].name);
+  if (r.hostMove) btlSay(T(S_BTL_USED), dispCombatantName(btlFoe), moveName(r.hostMove));
+  if (r.guestMove) btlSay(T(S_BTL_USED), dispCombatantName(btlYou), moveName(r.guestMove));
   if (r.guestDmg) { btlHitUntil[0] = now + BTL_HIT_MS; sfxPlay(SFX_HIT); }
   if (r.hostDmg) { btlHitUntil[1] = now + BTL_HIT_MS; sfxPlay(SFX_HIT); }
   if (btlYou.fainted()) {
@@ -3781,7 +3808,7 @@ void renderWin() {
   uiPrint(T(S_BTL_WIN));
 
   char l[64];
-  snprintf(l, sizeof(l), T(S_BTL_BEAT), t.name);
+  snprintf(l, sizeof(l), T(S_BTL_BEAT), trainerNameLoc(btlRegion % GYM_REGIONS, btlTrainer));
   uiSetColor(UI_INK);
   uiSetSize(2);
   uiSetCursor(CX - uiWHalf(l), 96);
@@ -3891,7 +3918,7 @@ void renderBattle() {
     }
     uiSetColor(UI_TRACK);
     uiSetCursor(CX - 30, BTL_GRID_Y + 84);
-    uiPrint("tap...");
+    uiPrint(T(S_TAP_CONT));
   } else if (btlMenu == 0) {
     // FIGHT across the top, then POKEMON and RUN side by side. Three full-width
     // rows do not fit: the panel is round, and at that depth the chord is only
@@ -3942,7 +3969,7 @@ void renderBattle() {
       uiSetColor(UI_INK);
       uiSetSize(1);
       uiSetCursor(x + 10, y + 12);
-      uiPrint(MOVE_TBL[mv].name);
+      uiPrint(moveName(mv));
       // Same chip as the move list: in a fight the type IS the decision, and
       // grey 6px text was the least visible thing on the busiest screen.
       int cw = drawTypeChip(x + 10, y + 26, MOVE_TBL[mv].type);
@@ -3983,7 +4010,7 @@ static void btlDoSwap() {
     btlSyncSprite(1, btlFoe);
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = now + BTL_ENTER_MS;
-    btlSay(T(S_BTL_SENDS), t.name, dispCombatantName(btlFoe));
+    btlSay(T(S_BTL_SENDS), trainerNameLoc(btlRegion % GYM_REGIONS, btlTrainer), dispCombatantName(btlFoe));
   } else if (btlSwapWho == 0) {
     btlSquad[btlSquadAt] = btlYou;     // remember how battered it was
     btlSquadAt++;
@@ -4153,7 +4180,7 @@ static void renderPlayerBadges() {
   // Pages 1 and 2 are the other regions' ladders: name them, and drop the
   // avatar so the badges have the room. Only page 0 is "you".
   if (playerBadgeRegion != 0) {
-    const char *rn = TRAINER_SETS[playerBadgeRegion].region;
+    const char *rn = regionNameLoc(playerBadgeRegion);
     uiSetColor(UI_INK);
     uiSetSize(2);
     uiSetCursor(CX - uiWHalf(rn), 120);
@@ -4456,10 +4483,10 @@ static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl) {
   const DexEntry &d = DEX_TBL[dex];
   uiSetColor(on ? d.accent : 0x8410);
   uiSetCursor(x + 54, y + 48);
-  uiPrint(typeName(d.type1));
+  uiPrint(typeNameLoc(d.type1));
   if (d.type2 != T_NONE) {
     uiSetCursor(x + 54, y + 60);
-    uiPrint(typeName(d.type2));
+    uiPrint(typeNameLoc(d.type2));
   }
   if (on) {
     gfx->fillCircle(x + PICK_CELL_W - 16, y + 16, 9, UI_BAR_OK);
@@ -4474,7 +4501,7 @@ void renderPick() {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   uint8_t cap = squadCap(pickTrainer, pickHard);
   uint8_t top = 0;          // the level cap shown on each cell; 0 = uncapped
-  char head[40];
+  char head[64];
   if (pickTrainer == PICK_LAN) {
     snprintf(head, sizeof(head), "%s: %s", T(S_LAN),
              lanWantHost ? T(S_LAN_HOST) : T(S_LAN_JOIN));
@@ -4482,7 +4509,7 @@ void renderPick() {
     const Trainer &t = TRAINERS[pickTrainer];
     for (int k = 0; k < t.count; k++)
       if (t.team[k].level > top) top = t.team[k].level;
-    snprintf(head, sizeof(head), "%s  Lv.%u x%u", t.name, top, t.count);
+    snprintf(head, sizeof(head), "%s  Lv.%u x%u", trainerNameLoc(gymRegion % GYM_REGIONS, pickTrainer), top, t.count);
   }
   uiSetColor(UI_INK);
   uiSetSize(2);
@@ -4726,7 +4753,7 @@ void renderGyms() {
   // The ladder's own region in the title, since a vertical swipe moves between
   // three of them and "GYMS" alone would not say which you are looking at.
   char title[28];
-  snprintf(title, sizeof(title), "%s %s", TRAINER_SETS[gymRegion % GYM_REGIONS].region,
+  snprintf(title, sizeof(title), "%s %s", regionNameLoc(gymRegion % GYM_REGIONS),
            T(S_GYMS));
   uiSetColor(UI_INK);
   uiSetSize(2);
@@ -4759,11 +4786,11 @@ void renderGyms() {
     uiSetColor(open_ ? UI_INK : UI_TRACK);
     uiSetSize(2);
     uiSetCursor(84, y + 8);
-    uiPrint(t.name);
+    uiPrint(trainerNameLoc(gymRegion % GYM_REGIONS, i));
     uiSetSize(1);
     uiSetColor(UI_TRACK);
     uiSetCursor(84, y + 28);
-    uiPrint(open_ ? t.place : T(S_LOCKED));
+    uiPrint(open_ ? trainerPlaceLoc(gymRegion % GYM_REGIONS, i) : T(S_LOCKED));
     // the level of the strongest creature: the honest measure of the wall
     uint8_t top = 0;
     for (int k = 0; k < t.count; k++)
@@ -4816,7 +4843,7 @@ void renderGyms() {
 
 static void drawEggRegion() {
   char l[48];
-  snprintf(l, sizeof(l), "%s >", pet.regionName());
+  snprintf(l, sizeof(l), "%s >", regionNameLoc(pet.region % REGION_COUNT));
   gfx->fillRoundRect(EGGREG_X, EGGREG_Y, EGGREG_W, EGGREG_H, 10, UI_WHITE);
   gfx->drawRoundRect(EGGREG_X, EGGREG_Y, EGGREG_W, EGGREG_H, 10, UI_INK);
   uiSetColor(UI_INK);
@@ -4954,7 +4981,7 @@ static void renderRegionPick(uint8_t mode) {
     bool open = forGyms || regionAvailable(i);
     gfx->fillRoundRect(RPICK_X, y, RPICK_W, RPICK_H, 12, open ? UI_WHITE : UI_BG_DAY);
     gfx->drawRoundRect(RPICK_X, y, RPICK_W, RPICK_H, 12, open ? UI_INK : UI_TRACK);
-    const char *nm = forGyms ? TRAINER_SETS[i].region : REGIONS[i].name;
+    const char *nm = regionNameLoc(i);
     uiSetColor(open ? UI_INK : UI_TRACK);
     uiSetSize(3);
     uiSetCursor(RPICK_X + 18, y + 12);
@@ -5000,6 +5027,8 @@ static void renderRegionPick(uint8_t mode) {
     uiSetSize(2);
     uiSetCursor(CX - uiWHalf(T(S_BACK)), 392);
     uiPrint(T(S_BACK));
+  } else {
+    drawStartLangPill();
   }
   gfx->flush();
 }
@@ -5039,8 +5068,8 @@ void renderLearn() {
   uiPrint(head);
   uiSetColor(DEX_TBL[pet.speciesId].accent);
   uiSetSize(3);
-  uiSetCursor(CX - uiWHalf(MOVE_TBL[mv].name), 66);
-  uiPrint(MOVE_TBL[mv].name);
+  uiSetCursor(CX - uiWHalf(moveName(mv)), 66);
+  uiPrint(moveName(mv));
 
   for (int i = 0; i < MOVE_SLOTS; i++) drawMoveRow(LEARN_ROW_Y(i), pet.moves[i], false, pet.speciesId);
 
@@ -5621,7 +5650,7 @@ void renderGallery() {
   // is the question you are actually asking here
   char head[48];
   const RegionInfo &grg = REGIONS[galleryRegion % GAL_REGIONS];
-  snprintf(head, sizeof(head), "%s %u/%u", grg.name,
+  snprintf(head, sizeof(head), "%s %u/%u", regionNameLoc(galleryRegion % GAL_REGIONS),
            pet.registeredCountIn(grg.lo, grg.hi), (unsigned)GAL_SPAN);
   uiSetColor(UI_INK);
   uiSetSize(3);
