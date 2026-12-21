@@ -1,9 +1,9 @@
 #pragma once
 #include <Arduino.h>
 
-// Idiomas soportados. La fuente del firmware no tiene acentos: ambos textos van
-// sin tildes ni enes (igual que ya iba el espanol).
-enum Lang : uint8_t { LANG_ES = 0, LANG_EN, LANG_FR, LANG_DE, LANG_IT, LANG_PT, LANG_COUNT };
+// Supported languages. Existing enum values 0..5 stay fixed for NVS saves.
+// LANG_ZH_TW uses UTF-8 strings rendered via the compact bitmap font in zh_font.h.
+enum Lang : uint8_t { LANG_ES = 0, LANG_EN, LANG_FR, LANG_DE, LANG_IT, LANG_PT, LANG_ZH_TW, LANG_COUNT };
 #define LANG_DEFAULT LANG_EN  // idioma por defecto: ingles
 
 extern Lang gLang;  // idioma activo (definido en i18n.cpp)
@@ -130,10 +130,18 @@ enum StrId : uint8_t {
   S_RELEASE_GONE,   // ...and the warning under it: this one does not come back
   S_BOX_TAKE,       // box detail sheet: move this creature into the party
   S_RETIRE_GONE,    // retire confirm: an early retire is not banked either
+  S_TAP_CONT,       // battle log box prompt
+  S_STAB,           // same-type attack bonus chip
   STR_COUNT
 };
 
 const char *T(StrId id);       // texto en el idioma activo
+const char *dexName(int16_t dex); // localized Pokémon species name (zh-TW or DEX_TBL)
+const char *moveName(uint8_t mv); // localized move name (zh-TW or MOVE_TBL)
+const char *typeNameLoc(uint8_t t); // localized type name (zh-TW or typeName)
+const char *regionNameLoc(uint8_t r); // localized region name (zh-TW or REGIONS)
+const char *trainerNameLoc(uint8_t reg, uint8_t idx); // localized trainer name
+const char *trainerPlaceLoc(uint8_t reg, uint8_t idx); // localized town/room name
 const char *medalName(int i);  // banner de medalla (MED_COUNT)
 const char *medalLabel(int i); // etiqueta corta de medalla
 const char *medalDesc(int i);  // descripcion larga de medalla
