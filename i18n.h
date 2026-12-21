@@ -132,6 +132,7 @@ enum StrId : uint8_t {
   S_RETIRE_GONE,    // retire confirm: an early retire is not banked either
   S_TAP_CONT,       // battle log box prompt
   S_STAB,           // same-type attack bonus chip
+  S_BRI_HIGH, S_BRI_MED, S_BRI_LOW,  // 3-level brightness setting
   STR_COUNT
 };
 

@@ -40,3 +40,6 @@ void audioBegin();          // init ES8311 + I2S + amplificador + tarea de audio
 void sfxPlay(uint8_t id);   // encola un efecto (no bloquea el loop)
 void audioSetEnabled(bool on);
 bool audioEnabled();
+void audioSetSleeping(bool sleeping);  // power down PA while pet sleeps
+void audioSetIdle(bool idle);          // power down PA while screen dimmed/off
+bool audioBusy();                      // true while holding PA on for an alert

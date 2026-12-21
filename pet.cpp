@@ -217,7 +217,7 @@ void Pet::tick() {
   // cuidado (con enfriamiento para no contar el mismo descuido cada minuto)
   if (mistakeCooldown > 0) mistakeCooldown--;
   if (lowestStat() <= 10 && mistakeCooldown == 0) {
-    careMistakes++;
+    if (careMistakes < 255) careMistakes++;  // saturate instead of wrapping to 0
     mistakeCooldown = 60;
     if (bond > 1) bond--;  // el descuido enfria el vinculo, pero sin arrasarlo:
                            // a -3 cada 30 min se perdia mucho mas de lo que se
@@ -522,6 +522,7 @@ void Pet::registerCare() {
   if (isEgg() || ceremony != CER_NONE) return;
   uint32_t d = today();
   if (d == 0 || d == lastCareDay) return;  // sin reloj, o ya conto hoy
+  if (lastCareDay != 0 && d < lastCareDay) return;  // clock moved backwards: keep streak
   if (lastCareDay == 0 || d == lastCareDay + 1) {
     streak++;
   } else {
@@ -1154,7 +1155,8 @@ void Pet::play() {
 // there is no night, so a board that has never been set never auto-sleeps.
 bool Pet::isNightHour() const {
   if (!lastSeenEpoch) return false;
-  int h = (int)((lastSeenEpoch / 3600) % 24);
+  struct tm lt = {};
+  int h = clockLocalTime(lastSeenEpoch, lt) ? lt.tm_hour : (int)((lastSeenEpoch / 3600) % 24);
   // The window may or may not cross midnight, and it must keep working either
   // way: with NIGHT_START 0 the old `h >= START || h < END` was true for every
   // hour of the day, which put the creature to sleep the moment the screen went

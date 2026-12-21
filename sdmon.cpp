@@ -4,6 +4,8 @@
 #include "pet.h"   // gRegionArt, REGIONS -- the mask this narrows
 #include <FS.h>
 #include <SD_MMC.h>
+#include <driver/sdmmc_host.h>
+#include <esp_vfs_fat.h>
 
 bool sdReady = false;
 bool sdDirty = false;
@@ -59,6 +61,7 @@ bool PmdMon::load(int16_t dexNum, bool shiny) {
     a.frames = nf;
     for (uint8_t k = 0; k < nf; k++) {
       a.ms[k] = p[0] | (p[1] << 8);
+      if (a.ms[k] == 0) a.ms[k] = 100;  // avoid infinite loop in pmdFrameAt()
       p += 2;
     }
     a.data = p;
@@ -93,25 +96,44 @@ void PmdMon::unload() {
   loaded = false;
 }
 
+void SdThumbs::unload() {
+  if (data) { free(data); data = nullptr; }
+  loaded = false;
+  count = 0;
+  size = 0;
+}
+
 bool SdThumbs::load() {
+  unload();
   if (!sdReady) return false;
   File f = SD_MMC.open("/mons/thumbs.bin", FILE_READ);
   if (!f) {
     Serial.println("sin thumbs.bin (galeria sin miniaturas)");
     return false;
   }
-  uint32_t size = f.size();
-  data = (uint8_t *)ps_malloc(size);
-  if (!data || f.read(data, size) != size || memcmp(data, "TPTH", 4) != 0) {
+  uint32_t sz = f.size();
+  if (sz < 10 || sz > 2UL * 1024 * 1024) {
+    Serial.println("thumbs.bin invalido (tamano)");
+    f.close();
+    return false;
+  }
+  data = (uint8_t *)ps_malloc(sz);
+  if (!data || f.read(data, sz) != sz || memcmp(data, "TPTH", 4) != 0) {
     Serial.println("thumbs.bin invalido");
-    if (data) { free(data); data = nullptr; }
+    unload();
     f.close();
     return false;
   }
   f.close();
   memcpy(&count, data + 4, 2);
+  if ((uint32_t)6 + 4UL * count > sz) {
+    Serial.println("thumbs.bin invalido (tabla de offsets)");
+    unload();
+    return false;
+  }
+  size = sz;
   loaded = true;
-  Serial.printf("miniaturas cargadas: %u (%u KB)\n", count, size / 1024);
+  Serial.printf("miniaturas cargadas: %u (%u KB)\n", count, sz / 1024);
   return true;
 }
 
@@ -119,6 +141,7 @@ const uint8_t *SdThumbs::get(int16_t dex) const {
   if (!loaded || dex < 1 || dex > count) return nullptr;
   uint32_t off;
   memcpy(&off, data + 6 + 4 * (dex - 1), 4);
+  if (off >= size) return nullptr;
   return data + off;
 }
 
@@ -153,9 +176,8 @@ void sdScanRegionArt(bool verbose) {
   gRegionArt = mask;
 }
 
-bool sdBegin() {
-  SD_MMC.setPins(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA);
-  sdReady = SD_MMC.begin("/sdcard", true /* modo 1-bit */, true /* formatea si no monta */);
+static bool sdMount() {
+  sdReady = SD_MMC.begin("/sdcard", true /* 1-bit */, false /* never auto-format at boot */);
   if (sdReady) {
     Serial.printf("SD montada: %llu MB\n", SD_MMC.cardSize() / (1024ULL * 1024ULL));
     SD_MMC.mkdir("/mons");
@@ -164,6 +186,36 @@ bool sdBegin() {
     Serial.println("SD no detectada (el juego usa los sprites de flash)");
   }
   return sdReady;
+}
+
+// Explicit FAT32 format (32 KB clusters) triggered only by SDFORMAT after user confirmation.
+static bool sdFormat() {
+  sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+  host.slot = SDMMC_HOST_SLOT_1;
+  host.flags = SDMMC_HOST_FLAG_1BIT;
+  sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+  slot.clk = (gpio_num_t)SDMMC_CLK;
+  slot.cmd = (gpio_num_t)SDMMC_CMD;
+  slot.d0 = (gpio_num_t)SDMMC_DATA;
+  slot.width = 1;
+  esp_vfs_fat_sdmmc_mount_config_t cfg = {};
+  cfg.format_if_mount_failed = true;
+  cfg.max_files = 1;
+  cfg.allocation_unit_size = 32 * 1024;
+  sdmmc_card_t *card = nullptr;
+  esp_err_t err = esp_vfs_fat_sdmmc_mount("/sdfmt", &host, &slot, &cfg, &card);
+  if (err != ESP_OK) {
+    Serial.printf("SD: no se pudo formatear (0x%x)\n", err);
+    return false;
+  }
+  esp_vfs_fat_sdcard_unmount("/sdfmt", card);
+  return sdMount();
+}
+
+bool sdBegin() {
+  // Never auto-format at boot: an unreadable card (e.g. exFAT) may hold user files.
+  SD_MMC.setPins(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA);
+  return sdMount();
 }
 
 bool SdMon::load(int16_t dexNum, bool shiny) {
@@ -243,7 +295,9 @@ void SdMon::unload() {
 // Protocolo de carga por USB (para llenar la SD sin sacarla de la placa):
 //   PUT <ruta> <bytes>\n  + datos crudos   -> "OK" ... "DONE"
 //   LS\n                                   -> listado de /mons
-// Usar con tools/send_sd.py
+//   SDINFO\n                               -> espacio y si se puede formatear
+//   SDFORMAT\n                             -> formatea a FAT32 (32 KB) si no monta
+// Usar con tools/send_sd.py o el instalador web
 // ---------------------------------------------------------------------------
 
 bool sdSerialCommand(const String &line) {
@@ -256,6 +310,13 @@ bool sdSerialCommand(const String &line) {
       return true;
     }
     if (!path.startsWith("/")) path = "/" + path;
+    // Confine writes strictly to /mons/ and reject traversal.
+    if (!path.startsWith("/mons/") || path.indexOf("..") >= 0) {
+      Serial.println("ERR");
+      return true;
+    }
+    // FILE_WRITE appends on existing files; remove first so retries don't corrupt sprites.
+    if (SD_MMC.exists(path)) SD_MMC.remove(path);
     File f = SD_MMC.open(path, FILE_WRITE);
     if (!f) {
       Serial.println("ERR");
@@ -269,19 +330,31 @@ bool sdSerialCommand(const String &line) {
       size_t want = remaining > sizeof(buf) ? sizeof(buf) : remaining;
       size_t n = Serial.readBytes(buf, want);
       if (n == 0) break;  // timeout
-      f.write(buf, n);
+      if (f.write(buf, n) != n) break;  // disk full or write error
       remaining -= n;
       Serial.println("#");  // ack: listo para el siguiente bloque
     }
     f.close();
     Serial.setTimeout(1000);
+    // Clean up incomplete files so truncated sprites never remain on the card.
+    if (remaining != 0) SD_MMC.remove(path);
     sdDirty = (remaining == 0);
-    // A pack file just landed, so which regions are playable may have changed.
-    // Flag it rather than rescanning here: this runs between the last data block
-    // and the DONE the host is waiting on, and 15 file opens belong nowhere near
-    // that. loop() picks it up.
     if (remaining == 0) sdArtDirty = true;
     Serial.println(remaining == 0 ? "DONE" : "ERR");
+    return true;
+  } else if (line == "SDINFO") {
+    Serial.printf("total=%llu used=%llu\n", SD_MMC.totalBytes(), SD_MMC.usedBytes());
+    Serial.printf("ready=%d canformat=%d\n", sdReady ? 1 : 0, (!sdReady) ? 1 : 0);
+    Serial.println("DONE");
+    return true;
+  } else if (line == "SDFORMAT") {
+    if (!sdReady && sdFormat()) {
+      sdDirty = true;
+      sdArtDirty = true;
+      Serial.println("DONE");
+      return true;
+    }
+    Serial.println("ERR");
     return true;
   } else if (line == "LS") {
     File dir = SD_MMC.open("/mons");

@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include "dex.h"
+#include "clockzone.h"
 #include "trainers.h"   // GYM_REGIONS sizes the badge masks
 #include "party.h"
 
@@ -456,7 +457,7 @@ private:
   uint32_t medalUntil = 0;     // celebracion de medalla en pantalla
   uint32_t milestoneUntil = 0; // celebracion de hito de racha
 
-  uint32_t today() const { return lastSeenEpoch ? lastSeenEpoch / 86400 : 0; }
+  uint32_t today() const { return lastSeenEpoch ? clockLocalDay(lastSeenEpoch) : 0; }
   void registerCare();   // primer cuidado del dia: racha + vinculo
   void addBond(uint8_t amt);
   uint8_t rollIV(int bonus) const;  // una tirada 8-31 empujada por el cuidado
