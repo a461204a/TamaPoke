@@ -1,134 +1,110 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TamaPoke · Installer</title>
+<title>TamaPoke 繁體中文版 · 網頁安裝器</title>
 <style>
   :root { --bg:#f2efe1; --ink:#2a2a36; --accent:#4f93c4; --ok:#58b868; --bad:#e8503a; --track:#d8d2bd; }
   * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg);
-         color:var(--ink); line-height:1.6; }
-  .wrap { max-width: 680px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  body { margin:0; font-family: system-ui, -apple-system, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+         background:var(--bg); color:var(--ink); line-height:1.65; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
   h1 { font-size: 2rem; margin: 0 0 .25rem; }
-  h2 { font-size: 1.25rem; margin: 2.5rem 0 .5rem; }
-  .sub { color:#6b6b76; margin: 0 0 1.5rem; }
+  h2 { font-size: 1.25rem; margin: 2.25rem 0 .5rem; }
+  .sub { color:#5a5a66; margin: 0 0 1.25rem; }
+  .badges { display:flex; gap:.5rem; flex-wrap:wrap; margin-bottom:1.25rem; }
+  .badge { font-size:.82rem; padding:.2rem .65rem; border-radius:999px; background:#fff; border:1px solid var(--track); color:var(--ink); }
   .step { background:#fff; border:1px solid var(--track); border-radius:14px; padding:1.25rem 1.5rem; margin: 1rem 0; }
   .num { display:inline-flex; width:26px; height:26px; border-radius:50%; background:var(--accent); color:#fff;
          align-items:center; justify-content:center; font-weight:600; margin-right:.5rem; font-size:.9rem; }
-  button { font: inherit; font-weight:500; padding:.6rem 1.2rem; border-radius:10px; border:1px solid var(--ink);
+  button { font: inherit; font-weight:500; padding:.6rem 1.15rem; border-radius:10px; border:1px solid var(--ink);
            background:#fff; cursor:pointer; }
   button:hover { background:var(--bg); }
   button:disabled { opacity:.5; cursor:default; }
   esp-web-install-button { display:inline-block; }
   esp-web-install-button[install-unsupported] { display:none; }
-  .unsupported { display:none; color:var(--bad); font-weight:500; }
-  .row { display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; }
-  #log { font-family: ui-monospace, monospace; font-size:.85rem; background:#1b1b25; color:#d8dcf0;
-         border-radius:10px; padding:.75rem 1rem; margin-top:1rem; max-height:220px; overflow:auto; white-space:pre-wrap; display:none; }
+  .unsupported { display:none; color:var(--bad); font-weight:600; }
+  .row { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; }
+  #log { font-family: ui-monospace, monospace; font-size:.84rem; background:#1b1b25; color:#d8dcf0;
+         border-radius:10px; padding:.75rem 1rem; margin-top:1rem; max-height:240px; overflow:auto; white-space:pre-wrap; display:none; }
   .bar { height:10px; background:var(--track); border-radius:5px; overflow:hidden; margin-top:.75rem; display:none; }
   .bar > div { height:100%; width:0; background:var(--ok); transition: width .15s; }
   code { background:#0001; padding:.1em .4em; border-radius:5px; }
   a { color:var(--accent); }
-  .note { font-size:.9rem; color:#6b6b76; }
+  .note { font-size:.9rem; color:#60606b; }
+  .warn { border-left:4px solid #e8503a; background:#fff6f4; }
+  .info { border-left:4px solid #4f93c4; background:#f4f9fd; padding-left:12px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🐢 TamaPoke</h1>
-  <p class="sub">A 386-Pokémon tamagotchi for the Waveshare ESP32-S3-Touch-AMOLED-1.75.
-     Install it from your browser — no Arduino, no drivers.</p>
+  <h1>🐢 TamaPoke 繁體中文版</h1>
+  <p class="sub">專為 <b>Waveshare ESP32-S3-Touch-AMOLED-1.75</b> 打造的寶可夢電子雞（第 1～7 世代共 809 隻）。<br>
+     直接用瀏覽器一鍵安裝，免裝 Arduino IDE、免裝驅動程式。</p>
+  <div class="badges">
+    <span class="badge">🇹🇼 完整繁體中文介面／招式／屬性／道館</span>
+    <span class="badge">⚡ 省電降幀＋Light Sleep＋三段亮度</span>
+    <span class="badge">🔋 電量％顯示＋低電量安全關機</span>
+    <span class="badge">📡 選配 Wi-Fi NTP / 藍牙手機校時</span>
+  </div>
 
   <p class="unsupported" id="unsupported">
-    ⚠️ Your browser doesn't support Web Serial. Use <b>Chrome</b> or <b>Edge</b> on a computer.
+    ⚠️ 目前的瀏覽器不支援 Web Serial，請改用電腦版 <b>Chrome</b> 或 <b>Edge</b> 開啟本頁。
   </p>
 
-  <div class="step" style="border-left:4px solid #e8503a;background:#fff6f4">
-    <p><b>⚠️ Board not showing up? Read this first — it is almost always this.</b></p>
-    <p>A brand-new board <b>does not appear as a serial port at all</b>. The firmware it
-       ships with never switches USB on, so your computer sees nothing and it looks like a
-       dead board or a broken cable. It is neither. Put it in <b>download mode</b>:</p>
-    <p style="font-size:1.05em"><b>hold BOOT&nbsp;→ tap RESET&nbsp;→ let go of BOOT</b></p>
-    <p class="note">The two small buttons next to the USB-C socket. Nothing on screen will
-       change — that is normal. Now press install and the port will be there.
-       After TamaPoke is on it, this is never needed again.</p>
-    <p class="note">Still nothing? Use a cable that carries <b>data</b> (a charge-only USB-C
-       cable powers the board perfectly and carries nothing), and plug <b>straight into your
-       computer</b> rather than through a hub.</p>
+  <div class="step warn">
+    <p style="margin-top:0"><b>⚠️ 找不到連接埠？先看這裡！</b></p>
+    <p>全新的開發板原廠韌體沒有開啟 USB Serial，插上電腦時不會出現連接埠。請先進入<b>下載模式（Download Mode）</b>：</p>
+    <p style="font-size:1.05em"><b>按住 BOOT → 按一下 RESET → 放開 BOOT</b></p>
+    <p class="note" style="margin-bottom:0">這兩個小按鈕就在 USB-C 接孔旁邊；進入下載模式時螢幕不會亮，這是正常現象。刷入 TamaPoke 之後，未來更新就不需要再進下載模式了。<br>
+       如果還是沒出現，請確認使用支援<b>資料傳輸</b>的 USB-C 線（純充電線不行），並直接插在電腦主機上，避免透過 Hub。</p>
   </div>
 
-  <h2><span class="num">1</span>Flash the firmware</h2>
+  <h2><span class="num">1</span>燒錄韌體</h2>
   <div class="step">
-    <p>Plug the board in via USB and press install. Pick the port and wait.
-       Takes about a minute. No drivers needed on any OS.</p>
+    <p>接上 USB 後點擊下方按鈕，選擇對應的序列埠即可開始燒錄（約需 1 分鐘）。</p>
     <esp-web-install-button manifest="manifest.json">
-      <button slot="activate">⚡ Install TamaPoke</button>
-      <span slot="unsupported">Browser not supported (use Chrome/Edge).</span>
-      <span slot="not-allowed">Needs HTTPS.</span>
+      <button slot="activate">⚡ 安裝 TamaPoke 繁體中文版</button>
+      <span slot="unsupported">瀏覽器不支援（請使用 Chrome / Edge）。</span>
+      <span slot="not-allowed">需要透過 HTTPS 開啟本頁面。</span>
     </esp-web-install-button>
-    <p class="note" style="border-left:4px solid #e8503a;padding-left:10px">
-       🔄 <b>Updating? Leave "Erase device" unchecked.</b> The installer asks
-       once, with the box already unchecked — click <b>Next</b> without ticking
-       it and your creature, Pokédex and badges all survive, because the
-       firmware is written around the save rather than over it. Tick that box
-       and everything is gone, with no undo. The sprites on the microSD are
-       untouched either way.<br><br>
-       <b>Installers before v2.7 erased it every time, without asking.</b>
-       They shipped one image covering the whole start of flash, the save
-       included, and were configured to wipe the chip before writing. Both are
-       fixed here. Even so, <code>EXPORT</code> on the serial console is the
-       only real safety net: it prints your whole save as a block of
-       <code>IMPORT</code> lines, and pasting that block back restores it.
-       Worth doing before any update you care about.<br><br>
-       A fresh board with nothing on it can be erased safely, and on a board
-       that has never run TamaPoke it makes no difference either way.</p>
+    <p class="note warn" style="padding:10px 12px;border-radius:8px;margin-top:1rem;margin-bottom:0">
+       🔄 <b>更新韌體時請不要勾選「Erase device」：</b><br>
+       本安裝器採四分段燒錄，會自動跳過 NVS 存檔區（<code>0x9000..0xE000</code>）。直接按 <b>Next</b> 即可保留你的寶可夢、圖鑑與徽章；若勾選「Erase device」則會整顆清空且無法復原。microSD 卡上的精靈圖兩者皆不會被清除。<br><br>
+       💡 重要存檔建議先透過 Serial Console 執行 <code>EXPORT</code> 備份，需要時可貼回 <code>IMPORT</code> 還原。</p>
   </div>
 
-  <h2><span class="num">2</span>Load the sprites onto the microSD</h2>
+  <h2><span class="num">2</span>將精靈圖載入 microSD 卡</h2>
   <div class="step">
-    <p>Put a FAT32 microSD into the board. Press <b>Connect board</b>,
-       then a region. Any one of them works on its own — pick Johto or Hoenn if
-       that is the game you want — and the others can be added later without
-       redoing this one. Kanto is simply the usual place to start.</p>
+    <p>插入 <b>FAT32</b> 格式的 microSD 卡，按下<b>連接開發板</b>，再選擇要下載的地區精靈圖包。每個地區都能獨立運作，日後可隨時補加其他地區，不需重傳已載入的檔案。</p>
     <div id="format" hidden style="margin:12px 0;padding:12px;border:1px solid #d97706;border-radius:8px;background:#fffbeb">
-      <p style="margin:0 0 8px"><b>microSD card could not be read.</b>
-         Make sure a card is inserted. If it needs formatting to FAT32, click below
-         (<b>this erases everything on the card</b>).</p>
-      <button id="doformat">Format card (FAT32) and erase it</button>
+      <p style="margin:0 0 8px"><b>無法讀取 microSD 卡。</b>
+         請確認已插卡；若這張卡尚未格式化為 FAT32，可按下方按鈕格式化（<b>⚠️ 會清空整張卡上的所有資料</b>）。</p>
+      <button id="doformat">格式化 microSD 卡（FAT32，會清除資料）</button>
     </div>
-    <p class="note">⏱️ <b>This part is slow, and that is normal.</b> The sprites go over
-       the USB serial link, so Kanto's 40 MB takes roughly <b>10–15 minutes</b>. Leave the
-       tab open and the card in. The progress bar moves the whole time.</p>
-    <p class="note">Close the step-1 install tab first (only one program can use
-       the port at a time).</p>
+    <p class="note">⏱️ <b>傳輸較慢屬於正常現象：</b>圖檔透過 USB Serial 寫入（單一地區約 20～42 MB，關都約需 <b>10～15 分鐘</b>）。傳輸期間請保持分頁開啟並勿拔卡。<br>
+       請先關閉步驟 1 的安裝視窗（同時間只有一個程式能使用序列埠）。</p>
     <div class="row">
-      <button id="connect">🔌 Connect board</button>
-      <button id="auto" data-region="kanto" disabled>⬇️ Kanto sprites (~40 MB)</button>
-      <button id="autoj" data-region="johto" disabled>⬇️ Johto (~27 MB)</button>
-      <button id="autoh" data-region="hoenn" disabled>⬇️ Hoenn (~38 MB)</button>
-      <button id="autos" data-region="sinnoh" disabled>⬇️ Sinnoh (~33 MB)</button>
-      <button id="autou" data-region="unova" disabled>⬇️ Unova (~40 MB)</button>
-      <button id="autok" data-region="kalos" disabled>⬇️ Kalos (~21 MB)</button>
-      <button id="autoa" data-region="alola" disabled>⬇️ Alola (~24 MB)</button>
+      <button id="connect">🔌 連接開發板</button>
+      <button id="auto" data-region="kanto" disabled>⬇️ 關都 (~40 MB)</button>
+      <button id="autoj" data-region="johto" disabled>⬇️ 城都 (~28 MB)</button>
+      <button id="autoh" data-region="hoenn" disabled>⬇️ 豐緣 (~39 MB)</button>
+      <button id="autos" data-region="sinnoh" disabled>⬇️ 神奧 (~34 MB)</button>
+      <button id="autou" data-region="unova" disabled>⬇️ 合眾 (~40 MB)</button>
+      <button id="autok" data-region="kalos" disabled>⬇️ 卡洛斯 (~21 MB)</button>
+      <button id="autoa" data-region="alola" disabled>⬇️ 阿羅拉 (~28 MB)</button>
     </div>
-    <p class="note">Have your own <code>.bin</code> files? <label style="cursor:pointer;text-decoration:underline">pick them manually<input id="files" type="file" accept=".bin" multiple disabled hidden></label></p>
-    <p class="note">🎨 Want to make your own sprites? See <a href="https://github.com/DylanPDao/TamaPoke#generate-and-load-the-sprites-yourself" target="_blank">how to generate &amp; load them</a> in the repo.</p>
+    <p class="note">已有自己的 <code>.bin</code> 檔？<label style="cursor:pointer;text-decoration:underline">手動選擇檔案<input id="files" type="file" accept=".bin" multiple disabled hidden></label></p>
+    <p class="note info">✅ 首次開機在「選擇你的地區」或「選擇御三家」畫面底部，直接點語言鈕即可切換成 <b>繁中 &gt;</b>（之後也可在畫面往下滑開啟設定頁切換語言與 <b>亮／中／暗</b> 螢幕亮度）。</p>
     <div class="bar" id="bar"><div></div></div>
     <pre id="log"></pre>
   </div>
 
-  <h2>How to play</h2>
-  <p>Care for your egg until it hatches, feed it, play, train it and complete them
-     all. Tap the creature to pet it; swipe to open the Pokédex (sideways), the
-     stat card (up) or set the clock (down); the physical PWR button turns the
-     screen off (short press) or everything off (long press).
-     More in the <a href="https://github.com/DylanPDao/TamaPoke" target="_blank">repository</a>.</p>
-  <p class="note">TamaPoke was created by <b>Quique Tortosa</b> —
-     <a href="https://github.com/socquique/TamaPoke" target="_blank">socquique/TamaPoke</a>.
-     This is a fork that builds on his work.</p>
-
-  <p class="note">Sprites from <a href="https://github.com/PMDCollab/SpriteCollab" target="_blank">PMD SpriteCollab</a> (CC BY-NC).
-     Pokémon is a ™ of Nintendo / Game Freak. Non-commercial project.</p>
+  <h2>操作說明</h2>
+  <p>孵蛋、餵食、玩小遊戲、訓練、打道館與連線對戰。輕點寶可夢可摸頭；左右滑開啟圖鑑、上滑開啟能力卡、下滑開啟時間／音量／亮度／語言設定；實體 PWR 鍵短按關螢幕（口袋防誤觸，需再按 PWR 喚醒）、長按 4 秒關機。完整說明請見 <a href="https://github.com/a461204a/TamaPoke" target="_blank">GitHub 儲存庫</a>。</p>
+  <p class="note">選配自動校時（預設全離線）：透過 USB Serial（115200）輸入 <code>TZ CST-8</code>（台灣時區）、<code>WIFISSID</code> / <code>WIFIPASS</code> / <code>WIFISYNC</code>（Wi-Fi NTP）或 <code>BTPAIR</code> / <code>BTSYNC</code>（藍牙手機對時）。</p>
+  <p class="note">原版 TamaPoke 由 <b>Quique Tortosa</b> 建立 — <a href="https://github.com/socquique/TamaPoke" target="_blank">socquique/TamaPoke</a>；第 1～7 世代／對戰／道館／LAN 分支來自 <a href="https://github.com/DylanPDao/TamaPoke" target="_blank">DylanPDao/TamaPoke</a>。精靈圖取自 <a href="https://github.com/PMDCollab/SpriteCollab" target="_blank">PMD SpriteCollab</a>（CC BY-NC）。Pokémon 為 Nintendo / Game Freak 商標。非商業個人專案。</p>
 </div>
 
 <script type="module" crossorigin="anonymous"
@@ -138,12 +114,10 @@
 const log = (m) => { const el = document.getElementById('log'); el.style.display='block';
   el.textContent += m + '\n'; el.scrollTop = el.scrollHeight; };
 const supported = 'serial' in navigator;
-if (!supported) { document.getElementById('unsupported').style.display='block';
-  document.getElementById('connect').disabled = true; }
+if (!supported) document.getElementById('unsupported').style.display = 'block';
 
 let port, reader, writer, lineBuf = '';
-
-async function readLine(timeoutMs = 6000) {
+async function readLine(timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   while (true) {
     const nl = lineBuf.indexOf('\n');
@@ -168,7 +142,6 @@ async function waitFor(token, timeoutMs = 6000) {
 
 const enc = new TextEncoder();
 
-// sends one file to the board with the PUT protocol (name includes the mons/ prefix)
 async function sendOne(name, data) {
   await writer.write(enc.encode(`PUT ${name} ${data.length}\n`));
   if (!await waitFor('OK')) return false;
@@ -179,10 +152,9 @@ async function sendOne(name, data) {
   return await waitFor('DONE', 30000);
 }
 
-// splits the sprites.pak bundle (TPAK) into its individual files
 function parsePak(buf) {
   const dv = new DataView(buf), td = new TextDecoder();
-  if (td.decode(new Uint8Array(buf, 0, 4)) !== 'TPAK') throw new Error('invalid bundle');
+  if (td.decode(new Uint8Array(buf, 0, 4)) !== 'TPAK') throw new Error('無效的圖檔包格式');
   const count = dv.getUint16(4, true);
   let off = 6; const items = [];
   for (let i = 0; i < count; i++) {
@@ -201,11 +173,17 @@ async function sendAll(items) {
   const fill = bar.firstElementChild;
   let done = 0, fail = 0;
   for (const it of items) {
-    if (!await sendOne(it.name, it.data)) { log('   failed ' + it.name); fail++; }
+    if (!await sendOne(it.name, it.data)) { log('   失敗：' + it.name); fail++; }
     done++;
     fill.style.width = (done / items.length * 100) + '%';
   }
-  log(`Done (${done - fail}/${items.length}). Restart the board (PWR button).`);
+  log(`完成 (${done - fail}/${items.length})。請按一下 PWR 或重啟開發板。`);
+}
+
+function enableSpriteButtons() {
+  for (const b of document.querySelectorAll('[data-region]')) b.disabled = false;
+  document.getElementById('files').disabled = false;
+  probeRegions();
 }
 
 document.getElementById('connect').onclick = async () => {
@@ -215,8 +193,7 @@ document.getElementById('connect').onclick = async () => {
     reader = port.readable.getReader();
     writer = port.writable.getWriter();
     lineBuf = '';
-    log('Connected.');
-    // Check whether the board could mount the card; never auto-format at boot.
+    log('已連線。');
     await writer.write(enc.encode('SDINFO\n'));
     let ready = true, canFormat = false;
     const sdDeadline = Date.now() + 3000;
@@ -228,49 +205,34 @@ document.getElementById('connect').onclick = async () => {
     }
     if (!ready && canFormat) {
       document.getElementById('format').hidden = false;
-      log('Card not readable. Use "Format card (FAT32)" if you want to erase and format it.');
+      log('無法讀取 microSD 卡。若要清空並格式化為 FAT32，請點擊頁面上的格式化按鈕。');
     } else {
-      log('Press a region to load sprites.');
-      for (const b of document.querySelectorAll('[data-region]')) b.disabled = false;
-      document.getElementById('files').disabled = false;
-      probeRegions();      // grey out any region that has no bundle to download
+      log('請選擇要下載的地區精靈圖包。');
+      enableSpriteButtons();
     }
     document.getElementById('connect').disabled = true;
-  } catch (e) { log('Could not connect: ' + e.message); }
+  } catch (e) { log('無法連線：' + e.message); }
 };
 
 document.getElementById('doformat').onclick = async () => {
-  if (!confirm('This will ERASE everything on the microSD card and format it as FAT32. Continue?')) return;
+  if (!confirm('此操作會清空 microSD 卡上的所有資料並格式化為 FAT32，確定要繼續嗎？')) return;
   const btn = document.getElementById('doformat');
   btn.disabled = true;
   try {
-    log('Formatting microSD as FAT32...');
+    log('正在將 microSD 格式化為 FAT32...');
     await writer.write(enc.encode('SDFORMAT\n'));
     if (await waitFor('DONE', 60000)) {
       document.getElementById('format').hidden = true;
-      log('Card formatted. Press a region to load sprites.');
-      for (const b of document.querySelectorAll('[data-region]')) b.disabled = false;
-      document.getElementById('files').disabled = false;
-      probeRegions();
+      log('格式化完成！請選擇要下載的地區精靈圖包。');
+      enableSpriteButtons();
     } else {
-      log('Could not format it. Check that a card is inserted, restart the board and reload.');
+      log('格式化失敗，請確認記憶卡是否插妥，重啟開發板後重新整理頁面。');
     }
-  } catch (e) { log('Could not format it: ' + e.message); }
+  } catch (e) { log('格式化失敗：' + e.message); }
   btn.disabled = false;
 };
 
-// One bundle per region. Kanto alone is ~40 MB and all three would be ~100 MB,
-// which is GitHub's hard per-file limit -- so they are separate files, and a
-// player can take Kanto and stop, or add a region later without re-sending what
-// is already on the card.
-// Where the bundles live. They are NOT committed: each is ~40 MB, and putting
-// them in the repo would make every clone of a firmware project carry 100+ MB of
-// sprites forever. A GitHub Release hosts them outside the git history, and its
-// downloads send Access-Control-Allow-Origin, so fetch() from Pages works.
-//
-// Same origin is tried first anyway, so `python3 -m http.server` in web/ with the
-// paks sitting there works for local testing without touching this.
-const PAK_RELEASE = 'https://github.com/DylanPDao/TamaPoke/releases/latest/download';
+const PAK_RELEASE = 'https://github.com/a461204a/TamaPoke/releases/latest/download';
 
 function pakUrls(region) {
   return [`sprites-${region}.pak`, `${PAK_RELEASE}/sprites-${region}.pak`];
@@ -285,16 +247,9 @@ async function fetchPak(region) {
       last = new Error('HTTP ' + resp.status);
     } catch (e) { last = e; }
   }
-  throw last || new Error('not found');
+  throw last || new Error('找不到圖檔包');
 }
 
-// HEAD, not a ranged GET: a ranged GET against a server that ignores Range --
-// python's http.server does -- starts streaming all 40 MB just to find out the
-// file exists. HEAD sends headers only, and both a local server and GitHub
-// releases support it.
-// A region whose sprites have not been packed yet should not present a button
-// that can only fail -- "Failed to fetch" means nothing to somebody installing
-// this for the first time.
 async function probeRegions() {
   for (const b of document.querySelectorAll('[data-region]')) {
     const region = b.dataset.region;
@@ -303,43 +258,46 @@ async function probeRegions() {
       try {
         const r = await fetch(url, { method: 'HEAD' });
         if (r.ok) { found = true; break; }
-      } catch (e) { /* try the next */ }
+      } catch (e) { /* try next */ }
     }
     if (!found) {
       b.disabled = true;
-      b.textContent = b.textContent.replace(/^⬇️ /, '') .replace(/ \(.*\)$/, '') + ' — not published yet';
-      b.title = 'No sprite bundle exists for this region yet. See web/README.md.';
+      b.textContent = b.textContent.replace(/^⬇️ /, '').replace(/ \(.*\)$/, '') + ' — 尚未發布';
     }
   }
 }
 
+const REGION_ZH = {
+  kanto: '關都', johto: '城都', hoenn: '豐緣', sinnoh: '神奧',
+  unova: '合眾', kalos: '卡洛斯', alola: '阿羅拉'
+};
+
 async function loadRegion(btn) {
   const region = btn.dataset.region;
-  if (!writer) { log('Connect the board first.'); return; }
+  const label = REGION_ZH[region] || region;
+  if (!writer) { log('請先連接開發板。'); return; }
   btn.disabled = true;
-  log(`Downloading the ${region} sprite bundle (this is the slow part)...`);
+  log(`正在下載「${label}」精靈圖包...`);
   let items;
   try {
     items = parsePak(await fetchPak(region));
   } catch (e) {
-    log(`Could not download the ${region} bundle: ` + e.message);
-    log(`If this repo has no release yet, that is why -- see web/README.md.`);
+    log(`下載「${label}」圖檔包失敗：` + e.message);
     btn.disabled = false;
     return;
   }
-  log(`${items.length} ${region} sprites. Sending over USB...`);
+  log(`共 ${items.length} 個檔案，正在透過 USB 寫入 microSD...`);
   await sendAll(items);
-  log(`${region} done. You can load another region, or stop here.`);
+  log(`「${label}」傳輸結束！可以繼續載入其他地區，或直接重啟遊玩。`);
 }
-// Driven off the markup, so adding a region is ONE new button and nothing
-// else. This was three separate hardcoded id lists.
+
 for (const b of document.querySelectorAll('[data-region]')) b.onclick = () => loadRegion(b);
 
 document.getElementById('files').onchange = async (ev) => {
   const files = [...ev.target.files];
   const items = [];
   for (const f of files) items.push({ name: 'mons/' + f.name, data: new Uint8Array(await f.arrayBuffer()) });
-  log(`${items.length} files. Sending...`);
+  log(`共 ${items.length} 個檔案，正在寫入...`);
   await sendAll(items);
 };
 </script>
