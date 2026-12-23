@@ -1,706 +1,365 @@
-# TamaPoke
+# TamaPoke（繁體中文版）
 
-[![Flash in browser](https://img.shields.io/badge/flash-in%20browser-FF6B00?logo=googlechrome&logoColor=white)](https://dylanpdao.github.io/TamaPoke/web/)
-[![MakerWorld](https://img.shields.io/badge/MakerWorld-3D%20case-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/es/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
-![Board](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![Firmware](https://img.shields.io/badge/firmware-v3.11-8A2BE2)
-![Code](https://img.shields.io/badge/code-MIT-blue)
-![Languages](https://img.shields.io/badge/languages-6-FFCB05)
-[![Stars](https://img.shields.io/github/stars/DylanPDao/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/DylanPDao/TamaPoke/stargazers)
+[![網頁一鍵安裝](https://img.shields.io/badge/網頁安裝-Chrome%20%2F%20Edge-FF6B00?logo=googlechrome&logoColor=white)](https://a461204a.github.io/TamaPoke/web/)
+[![MakerWorld 3D 外殼](https://img.shields.io/badge/MakerWorld-3D%20列印外殼-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/zh/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
+![開發板](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
+![韌體版本](https://img.shields.io/badge/firmware-v3.11-8A2BE2)
+![授權](https://img.shields.io/badge/code-MIT%20%2F%20CC%20BY--NC--SA-blue)
+![介面語言](https://img.shields.io/badge/languages-7%20(含繁體中文)-FFCB05)
+[![Stars](https://img.shields.io/github/stars/a461204a/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/a461204a/TamaPoke/stargazers)
 
-A gen-1-Pokémon-inspired tamagotchi for the
-**Waveshare ESP32-S3-Touch-AMOLED-1.75** (round 466×466 AMOLED, CO5300 driver
-over QSPI, CST9217 touch over I2C). Raise any of the 386, evolve it, train it
-and complete them all (shinies included).
+一款專為 **Waveshare ESP32-S3-Touch-AMOLED-1.75**（圓形 466×466 AMOLED、QSPI 介面 CO5300 驅動、I2C 介面 CST9217 觸控）打造的寶可夢電子雞。完整收錄 **關都～阿羅拉共 809 隻寶可夢**（含異色），你可以孵蛋、培育、進化、訓練、挑戰 7 大地區道館與四天王、透過 ESP-NOW 連線對戰，並以**完整繁體中文介面**遊玩！
 
-> ### 🙏 This is a fork of [**socquique/TamaPoke**](https://github.com/socquique/TamaPoke) by **Quique Tortosa**
+> ### 🙏 原作與分支致謝
 >
-> Quique wrote the original TamaPoke — the firmware, the sprite pipeline, the
-> six-language UI, the web installer, the whole thing. This fork builds on that
-> work; it did not start it. If you like this, go **[star the
-> original](https://github.com/socquique/TamaPoke)**.
->
-> Original: MIT © 2026 Quique Tortosa. Changes in this fork are MIT on the same
-> terms.
+> - **原創作者**：[**socquique/TamaPoke**](https://github.com/socquique/TamaPoke)（**Quique Tortosa**）——打造了最初的 TamaPoke 韌體、PMD 精靈圖管線、多語系 UI、ES8311 音效、3D 列印寶貝球外殼與網頁安裝器。喜歡這個專案的話，請一定要去給[**原版倉庫點顆星**](https://github.com/socquique/TamaPoke)！
+> - **上游擴充分支**：[**DylanPDao/TamaPoke**](https://github.com/DylanPDao/TamaPoke)——在原版基礎上大幅擴充至 809 隻寶可夢、7 大地區道館與聯盟、回合制招式對戰、隊伍／箱子系統、ESP-NOW 連線對戰與 Game Boy 合成器配樂。
+> - **本分支（`a461204a/TamaPoke`）新增內容**：
+>   - 🇹🇼 **完整繁體中文在地化**：178 條 UI 字串、8 枚獎牌、809 隻官方繁中寶可夢名稱、89 個招式、18 種屬性、7 大地區與 91 位訓練家／道館城鎮名稱，內建精簡點陣字型（`zh_font.h`，僅 57.9 KB），且在首次開機畫面即可切換語言。
+>   - 🔋 **同步原版 `v1.6`～`v1.25` 適用標準 1.75 板的全部修復與省電升級**：停止開機自動格式化 microSD（改為網頁安裝器確認後執行）、LiPo 放電曲線平滑與電量 `%` 顯示、低於 `3.30V` 自動存檔安全關機、Light Sleep 省電、短按 PWR 關螢幕口袋防誤觸、三段螢幕亮度切換、擴大機防吞短音效，以及選配的時區／Wi-Fi NTP／藍牙校時。
+>   - 🌐 **一鍵繁體中文網頁安裝器**：直接於瀏覽器完成韌體燒錄與 7 大地區精靈圖包傳輸，免安裝 Arduino IDE。
 
-> **Personal, non-commercial fan project.** Code is MIT; the sprites are from
-> PMD SpriteCollab (CC BY-NC, Pokémon © Nintendo/Game Freak), and the 3D case is
-> CC BY-NC-SA. See **[License](#license)** and **Credits**.
+> **個人非商業同人專案。** 原始碼沿用上游 MIT 與 CC BY-NC-SA 4.0（非商業、相同方式分享）條款；精靈圖取自 PMD SpriteCollab（CC BY-NC，寶可夢版權歸 Nintendo / Game Freak / The Pokémon Company 所有）；3D 外殼為 CC BY-NC-SA。詳見 **[授權條款](#授權條款)** 與 **[致謝名單](#致謝名單)**。
 
-🔴 **3D-printed Pokéball case + print profiles → [on MakerWorld](https://makerworld.com/es/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)** · flash it in your browser → **[web installer](https://dylanpdao.github.io/TamaPoke/web/)**
+🔴 **3D 列印寶貝球外殼與列印配置 → [前往 MakerWorld](https://makerworld.com/zh/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)** · 瀏覽器一鍵燒錄 → **[繁體中文網頁安裝器](https://a461204a.github.io/TamaPoke/web/)**
 
-## Screens
+---
 
-All shots are straight off the 466x466 round panel, rendered headlessly by the
-emulator (`tools/emu/tamapoke-emu --shot <name>`), so they are exactly what the
-hardware draws.
+## 實機畫面預覽
 
-### Starting out
+以下畫面皆由桌面模擬器（`tools/emu/tamapoke-emu --lang 6 --shot <名稱>`）直接擷取自真實韌體的 466×466 圓形畫面緩衝區，與實機 AMOLED 顯示效果完全一致。
 
-| Pick a region | ...then its starter | Johto's three |
+### 開局起點
+
+| 選擇地區（支援直接切換語言） | 關都御三家 | 城都御三家 |
 |---|---|---|
 | <img src="docs/screens/region.png" width="240"> | <img src="docs/screens/starter.png" width="240"> | <img src="docs/screens/starterj.png" width="240"> |
 
-A new game asks which region you are playing before it asks which creature you
-want. The choice sets both: you pick from that region's three starters, and it
-becomes where your eggs come from afterwards (changeable later on the egg's
-region pill). Existing saves never see this screen -- it only appears when the
-Pokedex is empty.
+新遊戲開局會先讓你選擇遊玩地區（底部按鈕可直接切換 `EN`／`繁中` 等 7 種語言），接著從該地區的 3 隻御三家中挑選第一隻夥伴。你選的地區也會成為後續蛋的預設來源（之後可隨時在蛋畫面的地區膠囊按鈕切換）。已有存檔時不會再次出現開局畫面。
 
-### Raising one
+### 日常培育
 
-| Your creature | Its egg | Moves it knows |
+| 主畫面與電量顯示 | 孵蛋與地區切換 | 寶可夢招式表 |
 |---|---|---|
 | <img src="docs/screens/main.png" width="240"> | <img src="docs/screens/egg.png" width="240"> | <img src="docs/screens/moves.png" width="240"> |
 
-The egg carries a **region pill** — pick whether it hatches from Kanto, Johto,
-Hoenn or all three. Switching keeps the rarity it was granted and remembers each
-region's answer, so it cannot be flipped to farm a legendary.
+蛋畫面底部帶有**地區切換膠囊**——可選擇關都、城都、豐緣、神奧、合眾、卡洛斯、阿羅拉或全部。切換地區時會**保留這顆蛋原本抽到的稀有度**並記住各地區對應的結果，無法靠來回切換來洗傳說寶可夢。
 
-### Battling
+### 回合制對戰
 
-| The fight | Choosing a team | Winning |
+| 對戰畫面 | 挑選上場隊伍 | 獲勝與獲得徽章 |
 |---|---|---|
 | <img src="docs/screens/btlmenu.png" width="240"> | <img src="docs/screens/pick.png" width="240"> | <img src="docs/screens/win.png" width="240"> |
 
-Turn- and move-based, with the real type chart, ailments and STAB. Real Game Boy
-battle music plays throughout.
+採用真實屬性相剋表（第六世代起，含妖精屬性）、異常狀態與本系加成（STAB）的回合制招式對戰，並即時透過內建 Game Boy 合成器播放經典對戰音樂。
 
-### Five regions
+### 地區道館與連線對戰
 
-| Pick a ladder | Johto's gyms | LAN battle |
+| 選擇挑戰地區 | 城都道館聯盟 | ESP-NOW 連線對戰 |
 |---|---|---|
 | <img src="docs/screens/gympick.png" width="240"> | <img src="docs/screens/gymsj.png" width="240"> | <img src="docs/screens/lanready.png" width="240"> |
 
-Kanto, Johto, Hoenn, Sinnoh and Unova each have eight leaders, an Elite 4 and a
-champion, on easy and hard. Four of the five are the games' own teams, checked
-against the pokecrystal, pokeemerald and pokeplatinum disassemblies -- **0
-differences across all 39 trainers**, re-checkable with
-`tools/verify_rosters.py`.
+關都、城都、豐緣、神奧、合眾、卡洛斯、阿羅拉 **7 大地區**各有 8 位道館館主／隊長、四天王與冠軍（共 91 位訓練家），皆支援**簡單**與**困難**兩種難度。前幾個世代的隊伍皆以 `pret` 反組譯資料（`pokecrystal`、`pokeemerald`、`pokeplatinum`）核對無誤，可透過 `tools/verify_rosters.py` 重新驗證。
 
-**Unova is the exception and says so.** pret has no Gen 5 disassembly, so that
-ladder is written from knowledge rather than from the game's own tables;
-`verify_rosters.py` prints it as NOT VERIFIED rather than letting a clean run
-imply otherwise. It follows Black 2 / White 2, which unlike Black/White has no
-version- or starter-dependent leaders.
+- **神奧**以《白金》為基準（梅麗莎為第三道館，等級曲線 14/22/26/32/37/41/44/50 較平滑）；**豐緣**同樣以《綠寶石》為基準。
+- **合眾**以《黑2／白2》為基準（沒有依版本或御三家變動的館主）。
 
-Sinnoh follows **Platinum**, where Fantina is the *third* gym rather than
-Diamond/Pearl's fifth; the level ramp only runs 14/22/26/32/37/41/44/50 that
-way. Same reasoning that makes Hoenn Emerald throughout.
+### 圖鑑收集與訓練家卡
 
-### Collecting
-
-| Pick a region | Kanto | Johto |
+| 選擇圖鑑地區 | 關都圖鑑 | 城都圖鑑 |
 |---|---|---|
 | <img src="docs/screens/dexpick.png" width="240"> | <img src="docs/screens/gallery.png" width="240"> | <img src="docs/screens/gallery2.png" width="240"> |
 
-| Trainer card | Johto badges | The box |
+| 訓練家卡片 | 城都徽章收集 | 電腦箱子 |
 |---|---|---|
 | <img src="docs/screens/player.png" width="240"> | <img src="docs/screens/player2.png" width="240"> | <img src="docs/screens/box.png" width="240"> |
 
-## Status
+---
 
-Running on hardware. Implemented: 386 species + shinies animated from microSD, full
-life cycle (egg by rarity → evolution → farewell/release/runaway, each gated
-behind a decision dialog), bred-Pokédex with gallery, battle stats (IVs +
-training), retention hooks (streak / bond / medals / name), biome + real-time
-backgrounds, ball minigame, training bag, animated bath, RTC with offline
-progression, battery (AXP2101) and PWR button, anti-burn-in dimming,
-**sound (ES8311)**, **6 UI languages (English default)**, **starter choice on
-first run**, and a one-click **web installer**.
+## 目前功能狀態
 
-Pending: wild encounters / battle (designed, not implemented), 3D case, soak
-test. See **Roadmap**.
+已於 Waveshare `ESP32-S3-Touch-AMOLED-1.75` 實機完成驗證：
 
-## Game manual (the actual numbers)
+- **809 隻寶可夢＋異色動畫**（從 microSD 載入 PMD SpriteCollab 動態精靈圖）
+- **完整生命週期**：依稀有度抽蛋 → 育成與互動 → 進化 → 告別／放生／離家出走（皆有互動確認）
+- **隊伍（6 格）與電腦箱子（18 格）**、**回合制招式對戰**、**7 大地區 91 位道館／四天王／冠軍挑戰**、**雙機 ESP-NOW 連線對戰**
+- **圖鑑與徽章收藏**、**個體值（IV）與訓練系統**、**連續照顧天數／親密度／8 枚獎牌／自訂暱稱**
+- **屬性棲地＋即時日夜背景**、拋球小遊戲、反應測試、沙袋訓練、泡泡洗澡動畫
+- **硬體與電源整合**：PCF85063 離線計時 RTC、AXP2101 LiPo 放電曲線電量 `%` 顯示與 `3.30V` 低電量自動存檔關機、Light Sleep 省電、防烙印與三段螢幕亮度、短按 PWR 關螢幕口袋防誤觸
+- **音效與多語系**：ES8311＋NS4150B 喇叭輸出、Game Boy 合成器音樂、**7 種介面語言（含完整繁體中文）**、選配 Wi-Fi NTP／BLE 校時與時區設定，以及**一鍵網頁安裝器**
 
-A quick reference to how the game really works (values straight from the code).
+---
 
-### Time & leveling
-- **1 real minute = 1 in-game minute.** Your Pokémon gains **+1 level every hour**
-  of real time. Leveling is purely time-based — caring well doesn't speed it up,
-  but neglect *delays evolution*.
-- **Level caps at 100**, reached at 4 days 3 hours. Farewell is only *offered* at
-  3 days (level 73) — **not a deadline**: your Pokémon is still growing, and
-  declining it to reach 100 is a real choice. Declining re-offers a day later.
-- It keeps **aging while powered off** (the RTC runs), catching up to **2 weeks** max.
+## 遊戲機制手冊（實碼數值）
 
-### The four stats (0–100)
-Needs: **FOOD**, **JOY**, **ENE** (energy), **HYG** (hygiene). Start 80 / 80 / 80 / 100.
-While **awake**, per minute:
+以下數值皆直接對應韌體程式碼，方便查詢培育與對戰規則。
 
-| Stat | Drain/min | Notes |
+### 時間與升級
+- **現實 1 分鐘 = 遊戲 1 分鐘**。每過 **1 小時** 固定升 **+1 等**。升級完全看時間——好好照顧不會加速升級，但**疏於照顧會延後進化**。
+- **等級上限為 Lv.100**（需 4 天 3 小時）。培育滿 **3 天（Lv.73）** 且為最終型態時會主動出現「告別」選項，但**不是強制期限**——你可以選擇留在一起繼續練到 Lv.100，拒絕後隔天會再詢問。
+- **關機也會繼續長大**：硬體 RTC 持續計時，重新開機時最多可補算 **2 週** 的離線時間。
+
+### 四項狀態值（0～100）
+四項需求為：**飽食（FOOD）**、**快樂（JOY）**、**體力（ENE）**、**衛生（HYG）**，初始值為 `80 / 80 / 80 / 100`。清醒時每分鐘衰減：
+
+| 數值 | 每分鐘變化 | 備註 |
 |---|---|---|
-| FOOD | −2 | |
-| ENE | −1 | −1 extra if overweight (weight > 50 → sluggish) |
-| HYG | −1 | **−4 more per poop** on screen (max 3 poops) |
-| JOY | −1 | **−2 extra** if FOOD < 30, **−2 extra** if HYG < 30 |
+| 飽食（FOOD） | −2 | |
+| 體力（ENE） | −1 | 過重時（體重 > 50）額外 −1 |
+| 衛生（HYG） | −1 | 畫面上**每多 1 坨便便額外 −4**（最多 3 坨） |
+| 快樂（JOY） | −1 | 飽食 < 30 額外 **−2**；衛生 < 30 額外 **−2** |
 
-- ~**15 %/min** chance to poop (only if FOOD > 40). Poops tank hygiene fast.
-- **Care slip-up** = letting any stat hit **≤ 10** (60-min cooldown so it counts once).
-  Each slip-up **delays evolution by 1 level** and cools the bond by 1.
+- 飽食 > 40 時每分鐘約有 **15%** 機率便便，便便會讓衛生急速下降。
+- **照顧失誤（Care slip-up）**：任一數值掉到 **≤ 10** 即計一次失誤（60 分鐘冷卻避免重複計算）。每次失誤會讓**進化延後 1 等**並降低親密度。
 
-### Actions
-- 🍎 **Berry** (3 flavors): +25 FOOD. Each species has a **hidden favorite flavor**
-  → +35 FOOD, +10 JOY, ♥, bond, and it gets revealed.
-- 🍬 **Candy:** +10 FOOD, +12 JOY, but **+12 weight** (fattening).
-- ⚽ **Play / minigame:** **+5 JOY, plus 2 per rally** (max +35), −ENE, burns
-  weight. Pure happiness — it trains nothing, so playing is never a stat grind.
-  Leaving early keeps what you earned.
-- 🎯 **Reaction test:** a target appears, tap it before it shrinks away. Trains
-  **SPEED**; the window tightens as you go.
-- 🥊 **Training bag:** trains **STRENGTH** (~4 hits = 1 pt, cap +18/session), tires it.
-- 🫧 **Bath:** clears poops, HYG → 100.
-- 👆 **Pet it:** +5 JOY + bond.
-- 🌙 **Sleep:** rest — ENE **+6/min**, needs drain ~**4× slower** with floors
-  (FOOD 30 / JOY 35 / HYG 45). No poops, no slip-ups, can't run away while asleep.
-  **Screen off + between midnight and 06:00 puts it to sleep**, and it stays
-  asleep until you turn the screen back on -- it wakes when *you* do, not at a
-  fixed hour. Re-checked every minute, so a device put down at 23:00 nods off
-  when midnight comes. The
-  evening is deliberately outside the window -- a six-hour night is the only part
-  of the day you are not expected to be around. The light
-  button beats both: a creature you sent to bed stays there.
+### 互動指令
+- 🍎 **樹果**（3 種口味）：飽食 +25。每隻寶可夢有**隱藏最愛口味** → 吃對了飽食 +35、快樂 +10、顯示愛心、增加親密度並記錄在圖鑑／資料頁。
+- 🍬 **糖果**：飽食 +10、快樂 +12，但 **體重 +12**（過重會讓體力掉更快）。
+- ⚽ **拋球小遊戲**：**快樂 +5，每成功接回一次再 +2**（上限 +35），消耗體力並減輕體重；屬於純娛樂與訓練防禦用途，提早離開仍保留已獲得分數。
+- 🎯 **反應測試**：點擊出現後逐漸縮小的目標，用來訓練 **速度（SPD）**，越後面時間窗口越短。
+- 🥊 **沙袋訓練**：用來訓練 **攻擊（ATK）**（約打 4 下 +1 點，單次上限 +18），會消耗體力。
+- 🫧 **洗澡**：清除所有便便，衛生直接補滿至 100。
+- 👆 **摸頭**：輕點寶可夢本體 → 快樂 +5 並提升親密度。
+- 🌙 **睡覺**：休息恢復狀態——體力 **+6／分鐘**，其餘需求衰減速度降至約 **1/4** 且有保底（飽食 30／快樂 35／衛生 45）；睡覺時不會便便、不會計失誤、也不會離家出走。
+  - **夜間自動入睡**：只要**螢幕關閉且時間介於 00:00～06:00**，寶可夢就會自動睡著，直到你重新點亮螢幕才醒來（每分鐘檢查一次，23:00 放著不動過午夜也會自動入睡）。手動按燈泡讓牠睡覺則優先度最高，會一直睡到你叫醒為止。
 
-### Eggs & who you get (spawn odds)
-- **First ever pet:** you pick a starter — **Bulbasaur / Charmander / Squirtle**.
-- Hatch the egg: tap it **3×** (or wait — it hatches on its own).
-- Every later egg rolls a **rarity tier** (over the ~79 base forms that come from eggs):
+### 蛋與孵出機率
+- **首次開局**：先選地區，再從該地區 3 隻御三家任選 1 隻。
+- **孵蛋**：輕點蛋 **3 次**（或放著等牠自己孵化）。
+- 後續每顆蛋會先抽**稀有度階層**（從各基礎型態池中抽取）：
 
-| Tier | Base chance | After a proper goodbye | # species |
-|---|---|---|---|
-| ✨ Legendary | ~3 %\* | ~10 % | 5 |
-| 🔵 Rare | ~27 % | ~45 % | 27 |
-| ⚪ Common | the rest | the rest | 47 |
+| 稀有度 | 基礎機率 | 好好告別後（祝福） |
+|---|---|---|
+| ✨ 傳說（Legendary） | 約 3%\* | 約 10% |
+| 🔵 稀有（Rare） | 約 27% | 約 45% |
+| ⚪ 普通（Common） | 其餘機率 | 其餘機率 |
 
-  \* Legendaries only start appearing once you've **registered ≥ 25** Pokémon.
-- A daily **streak** and high **bond** push rare/legendary odds higher.
-- A clean **goodbye blesses** the next egg; a **run-away curses** it (forces Common).
-- Within a tier it favors species whose **evolution line you haven't finished** (so
-  all 386 are completable).
-- **Shiny:** base **1 / 48** (→ **1 / 24** right after a goodbye), improved by
-  streak/bond down to a best of **1 / 8**. Tracked separately in the dex.
-- Every hatch rolls unique **IVs** (see below) — no two are identical.
+  \* 傳說寶可夢需在**圖鑑登錄 ≥ 25 隻**後才會開始出現。
+- 較高的**連續照顧天數**與**親密度**會進一步提高稀有／傳說機率。
+- 好好**告別**會**祝福**下一顆蛋；**離家出走**則會**詛咒**下一顆蛋（強制出普通種）。
+- 同階層內會優先傾向尚未完成進化鏈的寶可夢，方便收集全圖鑑。
+- **異色（Shiny）**：基礎機率 **1 / 48**（告別後提升為 **1 / 24**），隨連續天數與親密度最高可達 **1 / 8**，圖鑑會分別記錄一般與異色。
+- 每隻孵出時都會隨機產生專屬 **個體值（IV）**，獨一無二。
 
-### Evolution
+### 進化機制
+- **支援跨世代進化**：例如大嘴蝠 → 叉字蝠、大岩蛇 → 大鋼蛇、吉利蛋 → 幸福蛋、海刺龍 → 刺龍王、飛天螳螂 → 巨鉗螳螂、多邊獸 → 多邊獸Ⅱ 等皆已串聯（親密進化約 Lv.25、通訊進化約 Lv.40）。
+- **觸發條件**：**等級 ≥ 進化等級**（多數基礎型態約 Lv.16、進化石約 Lv.30、通訊約 Lv.40）且當下**四項狀態皆 ≥ 40**、非睡眠中。
+- **不會自動跳過**：達標後畫面會出現紅色進化按鈕，由你**親手點擊見證進化動畫**；也能選擇「維持原貌」，下一等級會再詢問。每次照顧失誤會延後 1 等。
+- **伊布八種分支**：會優先往你圖鑑尚未收集到的分支進化（水／雷／火／太陽／月亮／葉／冰／仙子伊布），且僅會提供 microSD 上已安裝精靈圖包的地區分支。
 
-**Cross-generation evolutions are linked.** When the dex reached 386 the targets
-arrived but nothing connected them, so six Kanto species could not evolve into
-creatures that were sitting right there in the Pokedex: GOLBAT -> CROBAT,
-ONIX -> STEELIX, CHANSEY -> BLISSEY, SEADRA -> KINGDRA, SCYTHER -> SCIZOR and
-PORYGON -> PORYGON2. Those six now evolve (friendship pairs at 25, trade pairs
-at 40), and the six targets stopped hatching straight from eggs -- rarity is
-derived from being somebody's evolution, so they became evolution-only the way
-every other evolved form already was.
+### 隊伍與電腦箱子
+- **告別**或**放生**後的寶可夢會**加入隊伍（6 格）**或移入**電腦箱子（18 格）**，永久保留牠的物種、暱稱、異色、個體值、訓練值、招式與等級（冰封保存，不再老化，隨時可派去打道館或連線對戰）。
+- **離家出走**與**提前退休**的寶可夢**不會**進入隊伍或箱子。
+- 點擊隊伍或箱子中的任一格可開啟詳細卡：箱子中的寶可夢可按 **移至隊伍** 調度上場，也可按 **放生**（需二次確認）永久釋出空位。
 
-`gen_dex_data.py --link` is the rule rather than a one-off edit: it fills in any
-evolution whose target has since joined the table, and only ever touches rows
-whose value is 0, so it cannot retune an evolution anybody already has. Sinnoh
-brings ELECTIVIRE, MAGMORTAR and RHYPERIOR waiting on exactly the same thing.
+### 三種結局（皆需由你見證或觸發）
+- 💛 **告別（Farewell）**：達最終型態且陪伴滿 **3 天** 後出現金色按鈕，觸發後加入隊伍並**祝福下一顆蛋**（可選「留在一起」延後一天）。
+- 💔 **離家出走（Runaway）**：四項狀態**全部歸零並持續整整 1 小時**。只要途中照顧一次就會取消；放任離家會**詛咒下一顆蛋**且不入隊。
+- 👋 **放生（Release）**：在主畫面長按寶可夢 3 秒可主動放生（中性結局）。
 
-- Triggers when **level ≥ its evolution level** (16 for most base forms; ~30 for
-  stone-style, ~40 for trade-style) **and every stat ≥ 40** at that moment.
-- **Never automatic** — a button appears and **you tap to witness it** (with a
-  flicker between the old and new form). Each **slip-up delays it by 1 level**.
-- You can **decline** ("keep form"); it re-offers at the next level.
-- *Eevee* branches toward whichever of its **eight** evolutions you're still
-  missing — Vaporeon, Jolteon, Flareon, Espeon, Umbreon, Leafeon, Glaceon and
-  Sylveon. None of the eight hatches from an egg any more: the only way to a
-  Sylveon is to raise an Eevee. A branch is offered only if that region's
-  sprite pack is on the card, so evolving can never hand you a creature the
-  device cannot draw.
+#### 提前退休（Retire）
+在選單點選「退休」可隨時結束目前這隻寶可夢，但代價取決於是否已達成告別條件：
 
-### Your party
-- A **farewell** or a **release** doesn't end the relationship any more — the creature
-  **joins your party** (6 slots), keeping its species, nickname, shiny status, IVs,
-  training and the level it reached. Frozen there: it no longer ages or trains.
-- A **runaway does not join.** It's the one ending with a cost, and letting a
-  neglected pet come back on the team would remove it. **Neither does an early
-  retire** — see "Retiring a creature early" below.
-- **Letting one go for good.** Tap a party or box slot to open its sheet;
-  **RELEASE** removes that creature permanently. It asks first, every time, and
-  the creature does not fall through into the box — this is the one way to free
-  a slot without something taking its place. A box slot now opens the same sheet
-  rather than jumping straight into the party, and **TO PARTY** does that.
-- With a full party you're taken straight to the party screen to pick who the
-  newcomer replaces — or to let it go. Nothing is ever overwritten silently.
-- *(Gym battles, which is what the party is for: on the roadmap.)*
+| 情況 | 結果 |
+|---|---|
+| 已達成告別條件（最終型態＋滿 3 天） | 視同正常告別：**加入隊伍**並**祝福下一顆蛋** |
+| 尚未達成告別條件（提前退休） | **不會**進入隊伍或箱子、下一顆蛋為中性（無祝福），且**下一隻寶可夢的進化延後 1 天**（`EVO_PENALTY_LEVELS = 24`，不疊加） |
 
-### The three endings (you choose & witness each — none auto-fire)
-- 💛 **Farewell** — when it's a **final form** that has lived **3 days**. A button
-  appears; triggering it **blesses your next egg**. You can **postpone** ("stay
-  together", re-offered in a day). The good ending.
-- 💔 **Run-away** — if you let **all four stats sit at 0 for a full hour**. A single
-  act of care cancels it. It **curses the next egg** (forces Common). The sad ending.
-- 👋 **Release** — long-press the creature to let it go on your terms (neutral).
+### 切換蛋的地區
+蛋的物種在蛋出現時就決定了，為避免切換地區變成無限刷蛋：
+- **保留稀有度**：切換地區只換該稀有度內的物種，無法靠切換刷傳說。
+- **記憶結果**：同一顆蛋切換回原本的地區仍會是同一隻寶可夢。
+- 未安裝精靈圖包的地區會顯示鎖定並排除在蛋池外，透過網頁安裝器補傳後即自動解鎖。
 
-After any ending, a **new egg** appears.
+### 連續天數、親密度、獎牌與圖鑑
+- **連續照顧天數（Streak）**：跨寶可夢累計，每天首次照顧推進一天；在 **3 / 7 / 30 / 100 天**有里程碑慶祝，中斷一天即歸零。
+- **親密度（Bond）**：隨照顧與摸頭緩慢上升（每日上限 +20），失誤時下降。連續天數與親密度會同步提升下一顆蛋的稀有度、異色機率與個體值保底。
+- **8 枚獎牌**：Lv10 / Lv25 / Lv50、找到最愛樹果、連續 7 天、親密度滿格、最終型態、體態健康（體重 0 且 0 失誤）。
+- **圖鑑（809 隻＋異色）**：依地區分組瀏覽（上下滑切換地區、左右滑翻頁）。
 
-### Bonds, streaks, medals, Pokédex
-- **Streak** (player-wide, survives across pets): first care each real day; milestones
-  at **3 / 7 / 30 / 100** days; skipping a day breaks it.
-- **Bond** (per pet, resets on hatch): grows with affection (**cap +20/day**), cools on
-  neglect. Both streak & bond improve egg/shiny odds — **and the IVs of your next pet**.
-- **8 medals** (Lv10/25/50, favorite berry found, 7-day streak, max bond, final form,
-  "fit" = weight 0 & no slip-ups), per-pet + a global counter.
-- **Pokédex:** raising a species registers it; **809 + shinies** to complete.
-  Browsed **one region at a time** — swipe vertically between regions,
-  horizontally to page within it, so nothing is more than ten pages from the front.
-- **Region:** the pill under a waiting egg picks which generation it comes from —
-  **Kanto / Johto / Hoenn / Sinnoh / Unova / Kalos / Alola / All**. A first egg gives that
-  region's starter. A handful of species have no sprite art anywhere (13 of
-  Unova's 156, and Pyroar); they keep their dex numbers but never hatch, since the egg would
-  give a creature that could only ever draw as a number.
-  A region whose **sprite pack is not on the card** shows as locked and is kept
-  out of the egg pool, so a partial sprite install is a supported state. A pack
-  sent from the web installer is picked up **as it lands** — the region unlocks
-  without a reboot.
-
-### Battle stats & IVs
-Every pet rolls four **IVs** (individual values, 0–31) at hatch — ATK / DEF / SPD /
-VIT — that never change and make each one genuinely unique:
+### 戰鬥能力、個體值（IV）與訓練
+每隻寶可夢孵出時會決定四項 **個體值（IV，8～31）**——攻擊（ATK）／防禦（DEF）／速度（SPD）／體力（VIT）：
 
 ```
-stat = base + level + (IV × level)/100 + training
+最終能力 = 種族值 + 等級 + (IV × 等級) / 100 + 訓練值
 ```
 
-The `(IV × level)/100` term is the **real formula from Gen III onward** — a perfect
-IV is worth +31 at level 100. But IVs do a second job here that they don't do in
-the games: **they cap training.**
+IV 除了帶來等級成長加成外，還決定**訓練上限**：
 
-| | Effect |
+| 項目 | 效果 |
 |---|---|
-| Innate bonus | up to **+22** at level 73 (end of a normal life) |
-| Training ceiling | `70 + (30 × IV)/31` → **77** at IV 8, **100** at IV 31 |
-| Total spread | ~**40 points**, about **15 %** between a great and a poor individual |
+| 先天等級加成 | 在 Lv.73 時最多 **+22** |
+| 訓練上限 | `70 + (30 × IV) / 31` → IV 8 上限 **77**，IV 31 上限 **100** |
+| 個體差距 | 頂尖與普通個體約差 **40 點**（約 15%） |
 
-- **Rolls are 8–31, never 0.** In the real games a 0 IV is survivable because you can
-  breed hundreds of eggs; here a pet lives 3 days, so a dud would just be a punishment.
-- **Streak + bond bias the roll upward** (up to +7) — using the *previous* pet's care
-  score. Raising one well genuinely improves the next.
-- **Legendaries hatch with 3 of 4 IVs perfect**, exactly as they're guaranteed 3
-  perfect IVs in the games.
-- **Shinies floor every IV at 20** — a nod to Gen 2, where shininess *was* a DV
-  pattern and a shiny was never mediocre.
-- IVs are shown on the Battle page of the stat card; a perfect 31 is highlighted.
+- 孵出保底為 **8～31**（不會出現 0 IV）。
+- 前一隻的連續天數與親密度最高可將 IV 往上拉升 **+7**。
+- **傳說寶可夢**固定至少 **3 項滿值（31）**；**異色寶可夢**四項 IV 保底 **≥ 20**。
+- **訓練對應**：**攻擊** ← 沙袋訓練、**速度** ← 反應測試、**防禦** ← 拋球小遊戲（及日常健康累積）、**體力（VIT）** 不可訓練。
+- **道館勝利也能訓練**：打贏簡單難度獲 **3～5 點**、困難難度獲 **6～10 點**（深入聯盟每 3 位館主再 +1），隨機加在尚未達上限的能力上（僅限目前培育中的現役寶可夢且需上場）。
 
-Training: **STRENGTH** ← the bag, **SPEED** ← the reaction test, **DEFENSE** ← the
-ball game (and still 1 h of wellbeing passively). **VIT** can't be trained. All three
-live in the training menu now; the ball moved off the home row when it became
-defence's trainer.
+### 招式與招式學習器（TM）
+- 每隻寶可夢最多配置 **4 個招式**（共 89 個官方繁中招式，採第六世代起 18×18 屬性相剋表）。
+- **等級招式**：依等級解鎖，空位會自動填入，滿 4 格時會跳出遺忘確認提示。
+- **招式學習器（TM）**：於 **Lv.40 統一解鎖**，可在能力卡的「招式」頁點擊欄位自由更換。
+- **特攻／特防**：使用物種本身的 `bSpA` / `bSpD` 種族值，分別沿用 ATK / DEF 的個體值與訓練值。
+- 寶可夢退役進入隊伍後，等級、訓練值與招式即永久定型。
 
-**TMs unlock at level 40**, all of them, and nothing before. A TM carries no level
-requirement in the data — true of the games, wrong here, because a young creature
-has few level-up moves and the spare slots were filled with the strongest TMs in the
-table. A **level 1 Squirtle opened with SURF and BLIZZARD and could beat Brock.**
+---
 
-One number rather than a curve: the first five leaders sit at **14–43**, so you
-fight the early ladder on what your species actually learns, and TMs arrive as you
-enter the back half. A creature retires at 73 and caps at 100.
+## 硬體規格
 
-That only works because the move table now carries the **cheap early attacks** —
-SCRATCH, PECK, POISON STING, BUBBLE, ABSORB, SPARK, FURY ATTACK and the rest. Before
-them, ~15 % of species reached level 15 with no attacking move at all and were
-quietly leaning on TMs to fill the gap.
+- **開發板**：[Waveshare ESP32-S3-Touch-AMOLED-1.75](https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75)
+  - 請購買**標準版（無外殼）**或 **-G 版（GPS）**；**不要買 `-B` 版**（附帶保護殼無法裝進 3D 列印寶貝球），也不要買成 `1.75C`（不同開發板）。
+- **螢幕**：圓形 466×466 AMOLED，**CO5300** 驅動（QSPI，80 MHz）
+- **觸控**：電容式觸控 **CST9217**（I2C，位址 `0x5A`）
+- **電源與週邊**：**AXP2101**（電源管理／電池充放電／PWR 鍵）、**PCF85063**（RTC）、microSD 卡槽、**ES8311** 音訊編解碼晶片＋NS4150B 擴大機（外接 `MX1.25` 喇叭）
+- **外接電池（選配）**：3.7V 鋰聚合物電池，使用 `MX1.25 2P` 接頭（`BAT` 座旁標示 `+` 紅線、`-` 黑線；**板端無防反接保護，插上前務必核對正負極**）
+- 腳位定義整理自 [Waveshare 官方儲存庫](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75)（見 `pin_config.h`）。
 
-**Gym wins train too**, which is what makes the ladder worth replaying rather than
-a checklist you tick once:
+---
 
-### Retiring a creature early
+## 安裝與使用方式
 
-The farewell is only *offered* at final form and three days. **RETIRE** on the
-menu ends a creature whenever you like -- but what that costs depends entirely
-on whether the farewell had been earned yet.
+### 最簡單：繁體中文網頁一鍵安裝器（推薦）
 
-| | |
-|---|---|
-| Retiring one that has **earned** its farewell | free -- it is simply the farewell reached by another button. It **joins your party** and **blesses** the next egg |
-| Retiring one that has **not** | it is **gone for good** -- not banked, not in the box -- the next egg is **neutral** instead of blessed, and the **next** creature evolves a day later |
+不需要安裝 Arduino IDE 或任何驅動程式，直接使用電腦版 **Chrome / Edge** 開啟：
 
-An early retire used to bank the creature and bless the next egg exactly as a
-farewell does, which made it the good ending with a small tax on it: you could
-retire, check the egg, and retire again, farming blessed rolls at no real cost.
-Giving the creature up is the price now, and the confirm dialog spells out both
-halves before you accept.
+👉 **[https://a461204a.github.io/TamaPoke/web/](https://a461204a.github.io/TamaPoke/web/)**
 
-The penalty is `EVO_PENALTY_LEVELS` (24 at `MINUTES_PER_LEVEL 60`) added to
-every evolution threshold, the same sum `careMistakes` moves. It lands on the
-creature that hatches next, is spent by hatching it, and does **not** compound:
-three early retires in a row still cost one day. The creature's card says
-"evolves a day later" while it carries the debt, and the confirm dialog says the
-price before you accept it.
+1. **步驟 1 — 燒錄韌體**：用支援資料傳輸的 USB-C 線接上開發板，點擊「安裝 TamaPoke 繁體中文版」，選擇序列埠開始燒錄（新板首次燒錄可勾選清除裝置；保留舊存檔請勿勾選）。
+2. **步驟 2 — 傳送精靈圖包到 microSD**：燒錄完成並關閉步驟 1 視窗後，點擊「連接開發板」（若 SD 卡尚未格式化為 FAT32，頁面會先提示並經你確認才執行格式化），再依需求點擊各世代地區按鈕（關都～阿羅拉）將 `.pak` 圖包寫入 microSD。
+3. **重啟開玩**：重開機後於開局畫面底部將語言切換為 **`繁中`**，挑選地區與御三家即可開始！
 
-### Choosing your egg's region
+詳細架構與自行部署方式請見 [`web/README.md`](web/README.md)。
 
-The species is decided when the egg **appears**, not when it cracks, so changing
-region moves the egg you are holding. Two rules stop that being a re-roll button:
+---
 
-| | Rule |
-|---|---|
-| Rarity | the tier the egg was granted is **kept** — only which species of that tier changes, so flipping can never fish for a legendary |
-| Memory | each region's answer is **remembered** for the current egg, so switching back shows the same creature |
+## 操作手勢與按鍵說明
 
-The region is first chosen at the **very start of a new game**, on the screen
-before the starter -- so the creature you begin with and the eggs that follow
-come from the same place. Everything below is about changing it afterwards.
+**底部弧形四顆圖示鍵：**
+- 🍎 **餵食**：3 種樹果（找最愛口味）與 1 種糖果。
+- 🌙 **燈泡（睡眠）**：手動切換睡覺／起床（恢復體力並大幅減緩需求消耗）。
+- 🫧 **洗澡**：播放泡泡動畫並清除所有便便。
+- 🏋️ **訓練**：開啟訓練選單（拋球／反應測試／沙袋訓練）。
 
-A region is decided by the **base** species, and evolutions follow wherever they
-lead — a Kanto run still reaches Crobat and Blissey.
+**觸控手勢：**
+- **點擊頂部名稱**：開啟**主選單**（圖鑑／道館／隊伍／設定）。點選關閉、點外面或任意滑動即可離開。
+- **輕點寶可夢**：摸頭（提升快樂與親密度）。
+- **左右滑動**：開啟**圖鑑**。
+- **向上滑動**：開啟**能力卡**（資料／戰鬥／招式／獎牌／進度共 5 頁，左右滑切換；在資料頁點名字可改暱稱）。
+- **向下滑動**：開啟**設定頁**（調整時間、切換 **7 種語言**、開關音效、切換 **三段螢幕亮度：`亮`／`中`／`暗`**）。
+- **長按寶可夢 3 秒**：開啟**放生**確認視窗。
 
-| | Training a win is worth |
-|---|---|
-| Easy | **3–5** points, **+1 per 3 leaders** deeper into the ladder |
-| Hard | **6–10** points, same ladder bonus |
-| Which stat | **random**, but only among stats **not already at their ceiling** |
-| Who gets it | the **live pet**, and only if it was in the squad |
+**實體 PWR 鍵：**
+- **短按**：開關螢幕（手動關螢幕會啟用**口袋防誤觸**，需再短按 PWR 喚醒；若是自動暗屏則點擊螢幕即可喚醒）。
+- **長按 4 秒**：完全關機（RTC 仍維持計時，時間會持續前進）。
 
-A random stat that landed on a maxed one would silently evaporate, so it never
-picks one; and the IV-bound ceiling above still applies, so a win can never push a
-stat past what its IV allows. Banked members are frozen at what they were banked
-with, and battling already costs the live pet energy — that, not a cooldown, is
-what rate-limits rematching. A fully trained creature is told so.
+---
 
-## Hardware
+## 開發者編譯與工具
 
-- Board: [ESP32-S3-Touch-AMOLED-1.75](https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75)
-  — get the **Standard** (no case) or **-G** (GPS, also fits) version; **not the "-B"**
-  (ships with a protective case that won't fit). The separate "1.75**C**" is a different board.
-- Round 466×466 AMOLED, **CO5300** driver (QSPI, 80 MHz)
-- Capacitive touch **CST9217** (I2C, address 0x5A)
-- **AXP2101** (power management + battery + PWR button), **PCF85063** (RTC),
-  microSD slot, **ES8311** audio codec (→ amplifier → external speaker on the
-  MX1.25 connector)
-- Pins taken from the [official Waveshare repo](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75) (see `pin_config.h`)
+### Arduino IDE / `arduino-cli` 相依函式庫
 
-## Libraries (Arduino IDE / arduino-cli)
-
-| Library | Author | Use |
+| 函式庫 | 作者 | 用途 |
 |---|---|---|
-| GFX Library for Arduino (`Arduino_GFX`) | moononournation | CO5300 over QSPI + framebuffer in PSRAM |
-| SensorLib | Lewis He | CST9217 touch + PCF85063 RTC |
-| XPowersLib | Lewis He | AXP2101 PMU (battery, brightness, PWR button) |
-| ESP_I2S (bundled in the ESP32 core) | Espressif | I2S to the ES8311 codec |
+| GFX Library for Arduino (`Arduino_GFX`) | moononournation | QSPI CO5300 顯示驅動＋PSRAM 畫面緩衝 |
+| SensorLib | Lewis He | CST9217 觸控＋PCF85063 RTC |
+| XPowersLib | Lewis He | AXP2101 電源管理（電量、亮度、PWR 鍵） |
+| ESP_I2S（內建於 ESP32 core） | Espressif | I2S 音訊輸出至 ES8311 |
+| NimBLE-Arduino（選配 BLE 校時用） | h2zero | 藍牙 CTS 時間同步 |
 
-## IDE setup / build
+### Arduino 開發板設定與指令
 
-- Board: **ESP32S3 Dev Module** · Flash **16MB** · PSRAM **OPI PSRAM**
-  (required: the 466×466×16-bit framebuffer ≈ 434 KB lives in PSRAM) ·
-  Partition Scheme with FAT (e.g. `16M Flash (3MB APP/9MB FATFS)`) ·
-  USB CDC On Boot **Enabled**
+- Board：**ESP32S3 Dev Module**
+- Flash：**16MB** · PSRAM：**OPI PSRAM**（466×466×16-bit 畫面緩衝約 434 KB 位於 PSRAM，必開）
+- Partition Scheme：**`16M Flash (3MB APP/9MB FATFS)`**（`app3M_fat9M_16MB`）
+- USB CDC On Boot：**Enabled**
 
 ```bash
 FQBN="esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB"
 arduino-cli compile --fqbn "$FQBN" .
 arduino-cli upload -p /dev/cu.usbmodemXXXX --fqbn "$FQBN" .
 
-# or just, which finds the port itself and can open the console:
+# 或直接使用內建腳本自動偵測序列埠並開啟監控視窗：
 bash tools/flash.sh --monitor
 ```
 
-### Run it on your computer
+### 在電腦上執行桌面模擬器
 
-`tools/emu/` compiles the **real firmware** — `TamaPoke.ino`, `pet.cpp`,
-`i18n.cpp`, `party.cpp`, unmodified — into a clickable desktop app, stubbing only
-the hardware. Click to touch, drag to swipe, type serial commands in the
-terminal, and `--fast 60` runs a whole 3-day life in about an hour.
+`tools/emu/` 會直接編譯**真實韌體原始碼**（只替換硬體驅動層），支援滑鼠點擊與拖曳滑動、`--fast 60` 加速時間與 `--lang 6` 繁體中文無頭截圖測試。詳見 [`tools/emu/README.md`](tools/emu/README.md)。
 
 ```bash
-brew install sdl2          # Debian: apt install libsdl2-dev
+brew install sdl2          # Debian / Ubuntu: sudo apt install libsdl2-dev
 bash tools/emu/build.sh
 tools/emu/tamapoke-emu --scale 2 --fast 60
 ```
 
-There's a headless `--shot` mode for screenshots too. See
-[`tools/emu/README.md`](tools/emu/README.md). It won't tell you anything about
-timing, DMA tearing, PSRAM or audio — those still need the board.
-
-### Easiest install: the web installer
-
-`web/index.html` flashes the firmware (ESP Web Tools) and pushes the sprites to
-the SD over Web Serial, no Arduino needed. Serve it over HTTPS or `localhost`
-(secure context) and open it in **Chrome/Edge**. See [`web/README.md`](web/README.md).
-
-### Generate and load the sprites yourself
-
-All sprites come from **[PMD SpriteCollab](https://github.com/PMDCollab/SpriteCollab)**
-(CC BY-NC). You can regenerate the whole set and load it onto your board with the
-pipeline below — the firmware accepts files over USB (PUT protocol with per-block
-ACK), so you don't have to remove the card (it formats the SD to FAT if needed).
+### 自行重新打包精靈圖與網頁安裝包
 
 ```bash
-python3 tools/pack_pmd.py       # fetch + pack PMD sprites: 386 + shiny -> tools/sdcard/mons/p[s]NNN.bin
-python3 tools/make_thumbs.py    # Pokédex thumbnails (from the PMD sprites) -> thumbs.bin
-python3 tools/send_sd.py        # send tools/sdcard/mons/* to the board's SD over USB
+python3 tools/pack_pmd.py       # 從 PMD SpriteCollab 抓取並打包精靈圖 -> tools/sdcard/mons/
+python3 tools/make_thumbs.py    # 產生圖鑑縮圖 -> thumbs.bin
+python3 tools/pack_bundle.py    # 依地區打包為 web/sprites-*.pak
+python3 tools/send_sd.py        # 或直接透過 USB 將圖檔傳送至開發板 microSD
 ```
 
-To make the **one-click web-installer bundle** instead of sending over USB:
+若修改了繁體中文 UI 字串、寶可夢／招式／訓練家名稱，請重新執行字型產生器以更新 `zh_font.h`：
 
 ```bash
-python3 tools/pack_bundle.py    # bundle tools/sdcard/mons/* into web/sprites.pak
+python3 tools/gen_zh_font.py
 ```
 
-Then load it from the web installer's **"Load sprites"** button (or `send_sd.py`
-above). `pack_pmd.py` also takes individual dex numbers, e.g. `pack_pmd.py 7 25`.
-(~40 MB total, all PMD. Versioned under `tools/sdcard/`.)
+---
 
-## How to play
+## 專案目錄結構
 
-On first run you **choose a starter** (Bulbasaur / Charmander / Squirtle). After
-that you start with an **egg**. Tap it 3 times or wait and it hatches. From then
-on, care for your companion:
+- `TamaPoke.ino` — 主程式初始化、遊戲迴圈、各畫面繪製、手勢處理、序列埠指令與電源管理
+- `pet.h` / `pet.cpp` — 寶可夢狀態與育成邏輯（四維數值、進化、生命週期、連續天數／親密度／獎牌、NVS 存檔）
+- `battle.h` / `battle.cpp` — 回合制對戰引擎、屬性相剋與傷害計算
+- `party.h` / `party.cpp` — 隊伍（6 格）與電腦箱子（18 格）管理
+- `link.h` / `link.cpp` / `linknow.h` / `linknow.cpp` — ESP-NOW 雙機連線對戰協定
+- `sdmon.h` / `sdmon.cpp` — TPK2 動態精靈圖與縮圖載入、USB 檔案傳送（`PUT`/`LS`/`SDINFO`/`SDFORMAT`）
+- `rtcbat.h` / `rtcbat.cpp` / `batcurve.h` / `power.h` — PCF85063 RTC、AXP2101 電量曲線、安全低電量關機與 Light Sleep 省電策略
+- `clockzone.h` / `clockzone.cpp` / `nettime.h` / `nettime.cpp` / `bttime.h` / `bttime.cpp` / `btpolicy.h` / `btheap.h` — 選配時區管理、Wi-Fi NTP 與 BLE 校時（預設全離線）
+- `audio.h` / `audio.cpp` / `gbsynth.h` / `gbsynth.cpp` / `music.h` — ES8311＋I2S＋Game Boy 風格合成器音效
+- `i18n.h` / `i18n.cpp` — 7 種語言字串表與獎牌文案
+- `ui_text.h` / `ui_text.cpp` / `zh_font.h` — UTF-8 排版繪製層與精簡繁中點陣字型
+- `dex_names_zhtw.h` / `move_names_zhtw.h` / `trainer_names_zhtw.h` — 809 隻寶可夢、89 招式、18 屬性、地區與 91 位訓練家官方繁中名稱對照表
+- `dex.h` / `moves.h` / `trainers.h` / `types.h` / `species.h` / `badges.h` / `backs.h` / `avatars.h` — 遊戲核心資料與內建點陣資源
+- `pin_config.h` — Waveshare 1.75 官方腳位定義
+- `tools/` — 資料抓取、字型／精靈圖打包腳本、桌面模擬器（`tools/emu/`）與單元測試
+- `web/` — 繁體中文一鍵網頁安裝器、已編譯 ESP32-S3 韌體與 7 大地區 `.pak` 精靈圖包
 
-**Four stats** that decay: **FOOD**, **JOY**, **ENE** (energy), **HYG** (hygiene).
-If one bottoms out it counts as a *slip-up*.
+---
 
-**Buttons (bottom arc, icons):**
-- 🍎 **Feed** → food menu: 3 berries (each species has a hidden favourite that
-  gives a bonus) and a candy (+happiness but it fattens; weight makes it sluggish).
-- ⚽ **Play** → the pokeball minigame (joy only).
-- 🌙 **Light** → sleep/wake (recovers energy, dims the screen). While asleep,
-  needs decay much slower (rest).
-- 🫧 **Bath** → a foam scene that cleans up the poops.
+## 序列埠指令（115200 baud，除錯與選配校時）
 
-**Touch gestures:**
-- **Tap the name** at the top = the **menu** (Pokédex / Party / Settings). Close it
-  with the CLOSE row, by tapping anywhere outside the panel, or with any swipe.
-- Tap the creature = pet it (+happiness, bond).
-- Horizontal swipe = open the **Pokédex / gallery**.
-- Vertical swipe up = open the **stat card** (4 pages: Profile / Battle / Medals /
-  Progress; swipe between them; tap the name on Profile to rename; on Battle the
-  "Train strength" button opens the bag).
-- Swipe down = **set the clock** and pick the **language** + sound on/off.
-- Long press (3 s) on the creature = **release** dialog.
+**常用除錯／管理指令：**
+`STATS`（完整狀態）· `SPEC <編號>`（切換寶可夢）· `LVL <等級>` · `IV <攻> <防> <速> <體>` · `HATCH` · `EGG <編號> [shiny]` · `SHINY` · `NICK <暱稱>` · `BYE` / `RUN` / `ABANDON` · `WIPE`（重置存檔）· `BEEP`（測試音效）· `REG`（圖鑑）· `PARTY` / `PARTY <編號>` / `PARTY CLEAR` · `TIME <epoch>` / `RTCSET <epoch>` · `HEALTH`（運作時間與堆積記憶體）· `LS` / `PUT` / `SDINFO` / `SDFORMAT`（microSD 管理）。
 
-**Physical PWR button:** short = screen on/off · long (4 s) = full power-off
-(the RTC stays alive, so time passes even while it's off).
+**選配時區與無線校時（預設完全離線，不開無線電）：**
+- 設定時區：`TZ <POSIX 時區字串>`（例如台灣：`TZ CST-8`）
+- Wi-Fi NTP 校時：`WIFISSID <名稱>` → `WIFIPASS <密碼>` → `WIFISYNC`
+- 藍牙（BLE CTS）校時：`BTPAIR` / `BTSYNC` / `BTHEAP`
 
-## Decisions: you choose, and you watch
+---
 
-The three life-cycle endings and evolution **don't happen on their own** — when
-the conditions are met a button appears and you tap it (so you're present to
-witness it), each opening a two-option dialog:
+## 致謝名單
 
-- **Evolution** (red button): *Evolve* (epic animation: halo, rays, sparkles and
-  a **flicker between the old and new form**) or *Keep form* (re-offered next level).
-- **Farewell** (gold button, final form + 3 days): *Say goodbye* (warm farewell,
-  rising hearts → new egg) or *Stay together* (keep your companion; re-offered in
-  a day). Tension: a maxed-out friend vs. completing the Pokédex.
-- **Runaway** (dark button, total neglect for 1 h): a somber "feels abandoned"
-  ending in the rain — caring for the creature cancels it.
+- **原創專案**：[socquique/TamaPoke](https://github.com/socquique/TamaPoke)（Quique Tortosa）
+- **上游 809 隻與對戰／道館分支**：[DylanPDao/TamaPoke](https://github.com/DylanPDao/TamaPoke)
+- **精靈圖**：[PMD SpriteCollab](https://github.com/PMDCollab/SpriteCollab)（社群創作，CC BY-NC 4.0）
+- **種族值、招式與官方繁體中文譯名資料**：[PokéAPI](https://pokeapi.co)
+- **繁體中文點陣字型來源**：WenQuanYi Zen Hei Sharp（由 `tools/gen_zh_font.py` 擷取子集）
+- 完整資源來源與作者名單請見 [`CREDITS.md`](CREDITS.md)。
 
-  **It does not ask, and that is the point** -- a creature you have to authorise
-  to leave is not really at stake. What it must never be is the price of going
-  to bed, so **the screen being off between midnight and 06:00 puts the creature to
-  sleep**, and sleep floors the stats at FOOD 30 / JOY 35 / HYG 45 with the
-  neglect check skipped entirely. A night costs you a hungry, grubby creature at
-  breakfast instead of an empty one.
+---
 
-  **Both halves are needed.** The screen alone would pause the game every time
-  you pocketed the device, and the creature is meant to get hungry during the
-  day. The hour alone would send it to bed while you were still playing. Set the
-  clock in **SETTINGS** (or `RTCSET`); a board whose clock was never set simply
-  never auto-sleeps, which fails safe -- it keeps draining and the light button
-  still works by hand.
+## 授權條款
 
-  This was a real loss: a player left the board running overnight and came back
-  to a Dratini that had gone. The live tick was the only drain path with no
-  floor -- offline floors at 15, sleep at 30/35/45 -- so a board left *running*
-  was punished where a board switched *off* was not. `night_test` runs ten
-  simulated hours and fails if that ever comes back.
+- **原始碼（韌體與工具）**：主體為 **[MIT](LICENSE)** 授權；本分支同步自原版 `socquique/TamaPoke` `v1.22`～`v1.25` 的部分（含 `rtcbat.cpp` INTSTS2 修正、`sdmon.cpp` SDFORMAT、省電與選配時區／校時模組 `clockzone`／`nettime`／`bttime` 等）依原版授權採用 **CC BY-NC-SA 4.0**（姓名標示－非商業性－相同方式分享）。
+- **精靈圖與名稱**：© Nintendo / Game Freak / The Pokémon Company；點陣精靈圖來自 [PMD SpriteCollab](https://github.com/PMDCollab/SpriteCollab)（CC BY-NC 4.0），**僅限個人非商業使用**。
+- **3D 列印寶貝球外殼**：改作自 **yoyothechicken** 的 *"Pokeball"*（[MakerWorld #839922](https://makerworld.com/zh/models/839922-pokeball)），依 **CC BY-NC-SA** 條款分享。
 
-## Sprites: PMD SpriteCollab everywhere
-
-- **PMD SpriteCollab** (everything — main screen, stat card, minigame **and the
-  Pokédex grid + detail view**): behaviour sprites — `tools/pack_pmd.py` packs
-  actions (Idle, Walk L/R, Sleep, Eat, Hurt, Attack, Pose, Nod, DeepBreath) into
-  the multi-action **TPK2** format (`/mons/pNNN.bin`). The engine in `TamaPoke.ino`
-  makes the creature wander, gesture, curl up to sleep, chew and wince. Anchored by
-  the feet (lowest content row), not the canvas. The Pokédex thumbnails
-  (`thumbs.bin`, TPTH) are derived from these by `tools/make_thumbs.py`.
-- **In-house workshop** (`tools/sprites.py`): 9 primitive-drawn sprites as a
-  no-SD fallback + the UI icons. Generates `species.h`. Preview in
-  `tools/sheet.png`, emit with `python3 tools/sprites.py emit`.
-
-`sdmon.h/.cpp` loads the PMD sprites into PSRAM (`PmdMon` for TPK2) plus the
-thumbnails (`SdThumbs`). `SdMon` (TPK1) remains as a dormant legacy fallback only.
-
-## Pokédex and species data
-
-`tools/dex_data.py` is the **single source**: name, slug, type (accent colour +
-background biome), evolution line with gen-1 levels, rarities and starters.
-`tools/dex_stats.py` has the base stats and `tools/dex_types.py` the typings and
-type chart (both from PokéAPI). Note these are **current** values, not Gen 1 ones —
-Pidgeot has 101 Speed here, not the 91 it had in Red/Blue. `gen_dex.py` emits
-`dex.h` (the `DEX_TBL[152]` table). The pet's identity is its Pokédex number
-(persisted in NVS).
-
-- **Evolution** gen-1 style (levels 16/36/…; stones ≈30, trade ≈40; Eevee
-  branches to whichever evolution you're missing). Each slip-up delays it 1
-  level; it won't evolve with any stat < 40 or while asleep.
-
-## Types
-
-Every species carries its real **typing** (one or two of the 18 types) and the game
-ships the full **18×18 effectiveness chart** — `dex.h` holds both, generated from
-`tools/dex_types.py`.
-
-The chart is the **current (Gen 6+) one, not Gen 1's**, which is a deliberate call:
-
-- Gen 1's chart shipped real bugs — Ghost moves did literally nothing to Psychic —
-  and Psychic was resisted only by Psychic, so it ran away with every fight.
-- The base stats here were **already** pulled from PokéAPI at current values, so
-  modern stats with an ancient chart was the inconsistent pairing.
-- **Fairy earns its keep:** Dragonite has the highest Attack in the dex, and before
-  Gen 6 Dragon was resisted only by Steel. Dragon → Fairy is **0×**, so Clefable
-  hard-walls the strongest thing you can hatch.
-
-Seven of the original 151 differ from their Gen 1 typing: Magnemite and Magneton gained Steel
-(Gen 2), and Clefairy, Clefable, Jigglypuff, Wigglytuff and Mr. Mime gained Fairy
-(Gen 6) — the first two losing Normal entirely.
-
-Typing is shown on the Battle page of the stat card. *(Battles: on the roadmap.)*
-
-## Battle stats and training
-
-Each creature has ATK/DEF/SPD/VIT = **base stat** + level + **IV** (0–31, rolled
-at hatch, `IV × level/100` exactly as in the real games) + **training**:
-- SPEED ← the **reaction test** (~2 reactions = 1 pt, cap +18 per session)
-- DEFENSE ← accumulated wellbeing (1 h resting or well-cared = +1)
-- STRENGTH ← the training bag (~4 hits = 1 pt, cap +18 per session)
-- VIT (vitality, from the base HP stat) — not trainable
-
-### Moves
-
-Each creature knows up to **4 moves**, from a pool of 77. Two kinds:
-
-- **Level-up moves** are gated: Charizard learns FLAMETHROWER at 34, WING ATTACK
-  at 36, DRAGON RAGE at 54. A hatchling starts with **only** what its species
-  knows at level 1 — a Charmander opens with GROWL alone, and the other three
-  slots stay empty. Crossing a gate fills an empty slot silently; with all four
-  full you get a **prompt** asking which to forget (or to skip it). Offers queue,
-  so coming back to a pet that aged two weeks offline asks one at a time.
-  Evolving keeps the moves it already has, and the new form's gates take over —
-  moves it would have learned *below* your current level are not backfilled,
-  same as the real games.
-- **TMs** have no level gate and are chosen on demand, from the **MOVES** page of
-  the stats card (swipe across, then tap a slot).
-
-Levels come from FireRed/LeafGreen, the Kanto games that still gate properly.
-A move that is *also* a TM keeps its level gate — otherwise every gated move
-would come free, since most of them were sold as TMs at some point.
-
-Moves **freeze when a pet is banked** into the party, alongside its level and
-training: the set you chose while it was alive is what it fights with forever.
-
-**Special attack and defence** come off the species' own `bSpA`/`bSpD` base stats
-(Alakazam is 50 Attack but 135 Special Attack), reusing the physical IV and
-training rather than rolling their own: special attack runs off the ATK IV and
-training, special defence off the DEF IV and training. So the physical/special
-split lives on the species, not the individual — no extra IVs to roll.
-
-The IV also sets **how far each stat can be trained at all** (77–100), so a
-well-rolled individual has a genuinely higher ceiling, not just a head start.
-See [Battle stats & IVs](#battle-stats--ivs) for the numbers.
-
-Shown on the Battle page of the stat card. The (hidden) weight goes up with candy
-and burns off with training.
-
-## Retention: streak, bond, medals, name
-
-- **Streak** (the player's, persists across creatures): the first care of each
-  real day advances the streak; 3/7/30/100 milestones are celebrated; skipping a
-  day breaks it. Flame badge on the main screen.
-- **Bond** (the creature's): rises slowly with care and petting, drops with slip-ups.
-- **Medals** for the individual (level, berry, streak, bond, final form, fit) +
-  a global counter. Medals page of the stat card.
-- **Name**: touch keyboard; the nickname rules the header and the card.
-
-High streak and bond **improve the egg roll** (rarity and shiny): caring well
-always pays off.
-
-## Life cycle, eggs by rarity, languages
-
-The life cycle lasts **3 days** of play. Three endings (all leave a new egg):
-**farewell** (final form + 3 days), **release** (long press), **runaway** (all 4
-bars at zero for 1 h). Each bred species is recorded in the **bred Pokédex**
-(normal and shiny separately).
-
-The egg rolls rarity over the ~79 base forms (47 common / 27 rare / 5 legendary),
-**biased towards the lines you're missing** (all 386 are completable), blessed by
-a farewell and punished by a runaway. Legendaries only with 25+ registered.
-**Shiny** 1/48 (better with streak/bond/farewell).
-
-**Languages:** the UI ships in 6 languages — English (default), Spanish, French,
-German, Italian, Portuguese — switchable from the settings screen (swipe down).
-
-## Backgrounds: biome + real time
-
-The idle screen paints the sky from the **RTC's real time** (dawn / day / dusk /
-night with moon and stars) and the ground from the **type's biome** (meadow,
-beach, forest, volcano, mountain, snow). Sleeping forces night.
-
-## Layout
-
-- `TamaPoke.ino` — init, game loop, render of every screen, gestures, serial console, audio
-- `pet.h` / `pet.cpp` — pet state and logic (stats, evolution, life cycle, streak/bond/medals, NVS)
-- `party.h` / `party.cpp` — the 6 retired pets kept from farewells and releases
-- `sdmon.h` / `sdmon.cpp` — TPK1 (animated) and TPK2 (PMD) sprites + thumbnails, and file reception over USB (PUT/LS)
-- `rtcbat.h` / `rtcbat.cpp` — PCF85063 RTC + AXP2101 PMU (battery, brightness, PWR button)
-- `audio.h` / `audio.cpp` — ES8311 + I2S + Game-Boy-style tone synth (non-blocking task)
-- `i18n.h` / `i18n.cpp` — the 6-language string tables
-- `dex.h` — GENERATED (`gen_dex.py`): the 386 table
-- `species.h` — GENERATED (`sprites.py`): fallback sprites, UI icons, colours
-- `pin_config.h` — the board's official pins
-- `tools/` — pipeline: `dex_data.py` (data), `dex_stats.py`, `dex_types.py`, `gen_dex.py`,
-  `sprites.py` (workshop), `pack_pmd.py` / `make_thumbs.py`
-  (packers), `pack_bundle.py` (web bundle), `send_sd.py` (SD upload), `touch_log.py`
-- `tools/emu/` — desktop emulator (real firmware + stubbed hardware, SDL)
-- `tools/sdcard/mons/` — the generated .bin files (animated, shiny, PMD, thumbnails)
-- `web/` — the browser installer (ESP Web Tools + Web Serial sprite loader)
-
-## Serial console (115200, debug)
-
-`STATS` (full state) · `SPEC <dex>` (change species) · `LVL <n>` ·
-`IV <atk> <def> <spd> <vit>` (force individual values) · `HATCH` ·
-`EGG <dex> [shiny]` (hatch a chosen species — the only way to test the
-legendary/shiny IV guarantees, which apply at hatch) ·
-`SHINY` · `NICK <x>` · `BYE` / `RUN` (farewell / runaway) · `ABANDON` (force the
-runaway-ready state) · `WIPE` (factory reset → new game) · `BEEP` (audio test) ·
-`REG` (Pokédex) · `EGGS` (simulate 20 eggs) · `GAL` (gallery) · `CAREDAY` ·
-`PARTY` / `PARTY <dex>` / `PARTY CLEAR` (inspect and fill the party) ·
-`TIME <epoch>` / `RTCSET <epoch>` · `HEALTH` (uptime + heap for the soak test) ·
-`LS` / `PUT` (SD files).
-
-To test fast: lower `PET_TICK_MS`, `MINUTES_PER_LEVEL` and `FAREWELL_AGE_MIN` in `pet.h`.
-
-## Roadmap
-
-- **Wild encounters / battle** — designed (see project memory): resolution by
-  ATK/DEF/SPD with PMD Attack/Hurt animations, trainer rank as endgame. Style
-  still to pick (auto / timing / turn-based).
-- **Soak test** 24–48 h (instrumentation ready: `HEALTH` command/heartbeat).
-
-*(Done: 3D-printed case [published on MakerWorld](https://makerworld.com/es/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi); repo public with the browser installer + one-click sprite bundle.)*
-
-## Community forks
-
-- **[TamaPoke — Expanded](https://github.com/ShadowEnemyx/TamaPoke/tree/tamapoke-expanded-update)** by **ShadowEnemy** — a substantial community fork (different author/branch): a full **type-matchup battle system**, all **151 + shinies** with a **Pokédex / collection box** and daily goals, **6 UI languages**, **ES8311 sound**, starter choice and a one-click web installer. Worth a look. 🎮
-
-## Credits
-
-All sprites: [PMD SpriteCollab](https://github.com/PMDCollab/SpriteCollab)
-(community, CC BY-NC). Base stats: [PokéAPI](https://pokeapi.co). Pokémon is a ™ of
-Nintendo / Game Freak / The Pokémon Company. Non-commercial, personal-use project.
-Full list in [`CREDITS.md`](CREDITS.md).
-
-## License
-
-- **Source code** (firmware + tooling): **[MIT](LICENSE)**.
-- **Sprites & names**: © Nintendo / Game Freak / The Pokémon Company; pixel art
-  from [PMD SpriteCollab](https://github.com/PMDCollab/SpriteCollab) (CC BY-NC 4.0).
-  **Non-commercial use only.**
-- **3D-printed case**: remix of *"Pokeball"* by **yoyothechicken**
-  ([MakerWorld #839922](https://makerworld.com/es/models/839922-pokeball)),
-  licensed **CC BY-NC-SA**, and shared here under the same terms.
-
-This is an unofficial fan project, not affiliated with or endorsed by Nintendo.
+本專案為非官方同人作品，與 Nintendo、Game Freak 及 The Pokémon Company 無任何關聯或背書關係。
