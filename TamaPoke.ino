@@ -2195,6 +2195,7 @@ uint16_t lerp565(uint16_t a, uint16_t b, int i, int n) {
 // hora del dia 0-23 (de la hora real cacheada cada 30s; 13 si no hay reloj)
 int sceneHour() {
   uint32_t e = pet.lastSeenEpoch;
+  if (!e && gClockLiveAnchor >= REAL_EPOCH_FLOOR) e = gClockLiveAnchor;
   if (!e) return 13;
   struct tm lt = {};
   return clockLocalTime(e, lt) ? lt.tm_hour : (int)((e / 3600) % 24);
