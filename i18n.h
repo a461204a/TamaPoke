@@ -4,7 +4,7 @@
 // Supported languages. Existing enum values 0..5 stay fixed for NVS saves.
 // LANG_ZH_TW uses UTF-8 strings rendered via the compact bitmap font in zh_font.h.
 enum Lang : uint8_t { LANG_ES = 0, LANG_EN, LANG_FR, LANG_DE, LANG_IT, LANG_PT, LANG_ZH_TW, LANG_COUNT };
-#define LANG_DEFAULT LANG_EN  // idioma por defecto: ingles
+#define LANG_DEFAULT LANG_ZH_TW  // 預設語言：繁體中文
 
 extern Lang gLang;  // idioma activo (definido en i18n.cpp)
 
@@ -133,6 +133,8 @@ enum StrId : uint8_t {
   S_TAP_CONT,       // battle log box prompt
   S_STAB,           // same-type attack bonus chip
   S_BRI_HIGH, S_BRI_MED, S_BRI_LOW,  // 3-level brightness setting
+  S_BATHING,        // bath status text ("Splish splash!" / "洗香香！")
+  S_MON_STATS_FMT,  // banked mon detail sheet stat summary
   STR_COUNT
 };
 

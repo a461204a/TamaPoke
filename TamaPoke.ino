@@ -1430,8 +1430,8 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   for (int i = 0; i < MOVE_SLOTS; i++)
     drawMoveRow(78 + i * 52, m.moves[i], false, m.dex);
 
-  char st[40];
-  snprintf(st, sizeof(st), "ATK %u  DEF %u  SPD %u  HP %u",
+  char st[64];
+  snprintf(st, sizeof(st), T(S_MON_STATS_FMT),
            party.atkOf(m), party.defOf(m), party.speOf(m), party.vitOf(m));
   uiSetColor(UI_INK);
   uiSetSize(1);
@@ -1793,23 +1793,25 @@ void onSwipe(int dir) {
 
 static const char *const LANG_CODES[LANG_COUNT] = { "ES", "EN", "FR", "DE", "IT", "PT", "繁中" };
 
-#define START_LANG_W 112
-#define START_LANG_H 34
+#define START_LANG_W 160
+#define START_LANG_H 48
 #define START_LANG_X (CX - START_LANG_W / 2)
-#define START_LANG_Y 368
+#define START_LANG_Y 356
+#define START_LANG_PAD_X 16
+#define START_LANG_PAD_Y 12
 static void drawStartLangPill() {
-  gfx->fillRoundRect(START_LANG_X, START_LANG_Y, START_LANG_W, START_LANG_H, 10, UI_WHITE);
-  gfx->drawRoundRect(START_LANG_X, START_LANG_Y, START_LANG_W, START_LANG_H, 10, UI_INK);
+  gfx->fillRoundRect(START_LANG_X, START_LANG_Y, START_LANG_W, START_LANG_H, 12, UI_WHITE);
+  gfx->drawRoundRect(START_LANG_X, START_LANG_Y, START_LANG_W, START_LANG_H, 12, UI_INK);
   char lp[16];
   snprintf(lp, sizeof(lp), "%s >", LANG_CODES[gLang]);
   uiSetColor(UI_INK);
   uiSetSize(2);
-  uiSetCursor(START_LANG_X + (START_LANG_W - uiW(lp)) / 2, START_LANG_Y + 9);
+  uiSetCursor(START_LANG_X + (START_LANG_W - uiW(lp)) / 2, START_LANG_Y + 16);
   uiPrint(lp);
 }
 static bool startLangPillTap(int16_t x, int16_t y) {
-  if (x >= START_LANG_X && x < START_LANG_X + START_LANG_W &&
-      y >= START_LANG_Y && y < START_LANG_Y + START_LANG_H) {
+  if (x >= START_LANG_X - START_LANG_PAD_X && x < START_LANG_X + START_LANG_W + START_LANG_PAD_X &&
+      y >= START_LANG_Y - START_LANG_PAD_Y && y < START_LANG_Y + START_LANG_H + START_LANG_PAD_Y) {
     setLang((Lang)((gLang + 1) % LANG_COUNT));
     sfxPlay(SFX_TAP);
     return true;
@@ -6463,7 +6465,7 @@ const char *eggMsg() {
 
 const char *statusMsg() {
   if (pet.evolving()) return T(S_EVOLVING);
-  if (bathUntil) return "Splish splash!";  // onomatopeya universal
+  if (bathUntil) return T(S_BATHING);
   if (pet.sleeping) return "Zzz...";
   if (pet.eating()) return T(S_EATING);
   if (pet.showHeart()) return T(S_LIKES);
