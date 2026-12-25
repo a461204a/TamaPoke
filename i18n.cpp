@@ -358,6 +358,13 @@ const char *trainerPlaceLoc(uint8_t reg, uint8_t idx) {
   if (gLang == LANG_ZH_TW) return TRAINER_PLACE_ZHTW[reg][idx];
   return TRAINER_SETS[reg].list[idx].place;
 }
+static const char *const AVATAR_NAME_ZHTW[8] = {
+  "赤紅", "青綠", "少女", "菁英男", "菁英女", "登山男", "水手", "短褲小子"
+};
+const char *avatarNameLoc(uint8_t idx, const char *en) {
+  if (gLang == LANG_ZH_TW && idx < 8) return AVATAR_NAME_ZHTW[idx];
+  return en;
+}
 const char *medalName(int i)  { return MED_NAME[gLang][i]; }
 const char *medalLabel(int i) { return MED_LBL[gLang][i]; }
 const char *medalDesc(int i)  { return MED_DSC[gLang][i]; }
