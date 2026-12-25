@@ -693,15 +693,32 @@ static PowerCtx makePowerCtx(uint32_t now) {
   c.userDim = userDim;
   return c;
 }
+static const uint32_t REAL_EPOCH_FLOOR = 1767225600UL + 30UL * 86400UL;
+static bool gRtcSeeded = false;
 static void applyNetEpoch(uint32_t e) {
   if (!e) return;
   rtcSetEpoch(e);
-  // Avoid double-counting live minutes already aged via Pet::update().
-  uint32_t offMin = clockOfflineMinutes(gClockLiveAnchor, e, millis() - gClockLiveMs);
-  if (offMin >= 2) {
-    pet.syncClock(e);
+  uint32_t anchor = gClockLiveAnchor;
+  bool anchorReal = (anchor >= REAL_EPOCH_FLOOR);
+  if (gRtcSeeded || !anchorReal) {
+    // First real timestamp after a power-loss RTC reset or synthetic 2026-01-01 seed.
+    // Only apply offline catch-up if we had a genuine prior real timestamp.
+    if (anchorReal) {
+      uint32_t offMin = clockOfflineMinutes(anchor, e, millis() - gClockLiveMs);
+      if (offMin >= 2) pet.syncClock(e);
+      else pet.setClock(e);
+    } else {
+      pet.setClock(e);
+    }
+    gRtcSeeded = false;
   } else {
-    pet.setClock(e);
+    // Avoid double-counting live minutes already aged via Pet::update().
+    uint32_t offMin = clockOfflineMinutes(anchor, e, millis() - gClockLiveMs);
+    if (offMin >= 2) {
+      pet.syncClock(e);
+    } else {
+      pet.setClock(e);
+    }
   }
   gClockLiveAnchor = e;
   gClockLiveMs = millis();
@@ -771,13 +788,23 @@ void setup() {
   pwrSetup();
   uint32_t e = rtcEpoch();
   if (e == 0) {
-    rtcSetEpoch(1767225600UL);  // RTC virgen: semilla (la hora absoluta da igual,
-    e = rtcEpoch();             // solo importan las diferencias)
-    Serial.println("RTC sin hora: sembrado, sin progresion offline esta vez");
+    gRtcSeeded = true;
+    uint32_t savedSeen = pet.savedSeenEpoch();
+    uint32_t seed = (savedSeen >= 1767225600UL) ? savedSeen : 1767225600UL;
+    rtcSetEpoch(seed);
+    e = rtcEpoch();
+    // Do NOT call pet.syncClock(seed): overwriting NVS "seen" with a synthetic
+    // 2026-01-01 seed causes subsequent NTP/BLE time sync to jump 358 days and
+    // age the pet straight to Lv.100 on boards without a battery.
+    gClockLiveAnchor = savedSeen;
+    gClockLiveMs = millis();
+    Serial.println("RTC sin hora: sembrado, sin sobreescribir seen");
+  } else {
+    gRtcSeeded = false;
+    pet.syncClock(e);
+    gClockLiveAnchor = e;
+    gClockLiveMs = millis();
   }
-  pet.syncClock(e);
-  gClockLiveAnchor = e;
-  gClockLiveMs = millis();
 
   audioBegin();  // ES8311 + I2S + amplificador (suena un jingle de arranque)
 
@@ -935,7 +962,7 @@ void loop() {
   if (now - lastClock > 30000) {
     lastClock = now;
     uint32_t e = rtcEpoch();
-    if (e) pet.lastSeenEpoch = e;
+    if (e && !gRtcSeeded) pet.lastSeenEpoch = e;
   }
 
   // latido de salud cada 5 min (para el soak test; se descarta si no hay monitor)
@@ -1075,6 +1102,9 @@ void handleSerial() {
     uint32_t e = (uint32_t)line.substring(5).toInt();
     rtcSetEpoch(e);
     pet.setClock(e);
+    gRtcSeeded = false;
+    gClockLiveAnchor = e;
+    gClockLiveMs = millis();
     Serial.printf("rtc=%u\n", rtcEpoch());
     Serial.println("DONE");
   } else if (line.startsWith("RTCSET ")) {  // solo RTC (simular apagados en pruebas)
@@ -2965,6 +2995,7 @@ void applyClock() {
   uint32_t e = clockEditEpoch(base, clockH, clockM);
   rtcSetEpoch(e);
   pet.setClock(e);
+  gRtcSeeded = false;
   gClockLiveAnchor = e;
   gClockLiveMs = millis();
   clockOpen = false;
