@@ -3624,10 +3624,12 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   // size cap on top, plus a smarter AI and better opposing IVs.
   buildSquad(top, hard ? tr.count : TRAINER_TEAM_MAX, squadMask);
   if (!btlSquadN) return;
+  btlRegion = gymRegion;
+  btlLink = false;
   btlTrainer = (int8_t)idx;
   btlHard = hard;
   btlFoeAt = 0;
-  const Trainer &t = TRAINERS[idx];
+  const Trainer &t = BTL_TRAINERS[idx];
   foeFromSpecies(btlFoe, t.team[0].dex, t.team[0].level, hard ? HARD_IV : EASY_IV);
   btlMsgCount = 0;
   btlOver = false;
@@ -3652,6 +3654,8 @@ void startBattle(int16_t dex, uint8_t lvl) {
   if (dex < 1 || dex > DEX_COUNT) return;
   buildSquad(0, TRAINER_TEAM_MAX, 0xFFFF);
   if (!btlSquadN) return;
+  btlTrainer = -1;
+  btlLink = false;
   // The opponent is built through Pet so it gets the same stat formula and the
   // same learnset-driven moveset the player's creature does -- no special-cased
   // "enemy" maths that could quietly diverge.
@@ -4113,7 +4117,7 @@ void renderBattle() {
       uiPrint(btlMsg[i]);
     }
     uiSetColor(UI_TRACK);
-    uiSetCursor(CX - 30, BTL_GRID_Y + 84);
+    uiSetCursor(CX - uiWHalf(T(S_TAP_CONT)), BTL_GRID_Y + 84);
     uiPrint(T(S_TAP_CONT));
   } else if (btlMenu == 0) {
     // FIGHT across the top, then POKEMON and RUN side by side. Three full-width
@@ -4385,15 +4389,15 @@ static void renderPlayerBadges() {
     for (uint8_t i = 0; i < AVATAR_COUNT; i++)
       drawAvatar(i, 60 + (i % 4) * 88, 60 + (i / 4) * 60, 3);
   } else {
-    drawAvatar(pet.avatar, CX - AVATAR_PX * 2, 72, 4);
+    drawAvatar(pet.avatar, CX - AVATAR_PX * 2, 68, 4);
     // the sprite alone is not always obvious at 16x16, so it is named
-    const char *an = AVATARS[pet.avatar % AVATAR_COUNT].name;
+    const char *an = avatarNameLoc(pet.avatar % AVATAR_COUNT, AVATARS[pet.avatar % AVATAR_COUNT].name);
     uiSetColor(UI_INK);
     uiSetSize(1);
-    uiSetCursor(CX - uiWHalf(an), 143);
+    uiSetCursor(CX - uiWHalf(an), 135);
     uiPrint(an);
     uiSetColor(UI_TRACK);
-    uiSetCursor(CX - uiWHalf(T(S_AVATAR_HINT)), 154);
+    uiSetCursor(CX - uiWHalf(T(S_AVATAR_HINT)), 150);
     uiPrint(T(S_AVATAR_HINT));
   }
 
@@ -4679,10 +4683,18 @@ static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl) {
   const DexEntry &d = DEX_TBL[dex];
   uiSetColor(on ? d.accent : 0x8410);
   uiSetCursor(x + 54, y + 48);
-  uiPrint(typeNameLoc(d.type1));
   if (d.type2 != T_NONE) {
-    uiSetCursor(x + 54, y + 60);
-    uiPrint(typeNameLoc(d.type2));
+    char tb[32];
+    snprintf(tb, sizeof(tb), "%s/%s", typeNameLoc(d.type1), typeNameLoc(d.type2));
+    if (uiW(tb) <= PICK_CELL_W - 58) {
+      uiPrint(tb);
+    } else {
+      uiPrint(typeNameLoc(d.type1));
+      uiSetCursor(x + 54, y + 60);
+      uiPrint(typeNameLoc(d.type2));
+    }
+  } else {
+    uiPrint(typeNameLoc(d.type1));
   }
   if (on) {
     gfx->fillCircle(x + PICK_CELL_W - 16, y + 16, 9, UI_BAR_OK);
@@ -5506,7 +5518,7 @@ void renderBox() {
   uiPrint(head);
   if (boxSwapFrom) {
     const PartyMon &p = party.slots[boxSwapFrom - 1];
-    char sub[40];
+    char sub[64];
     snprintf(sub, sizeof(sub), T(S_BOX_SWAP),
              p.empty() ? "-" : (p.nick[0] ? p.nick : dexName(p.dex)));
     uiSetColor(UI_BAR_WARN);
@@ -5679,7 +5691,7 @@ void renderParty() {
 
   if (boxSel) {
     const PartyMon &b = party.box[boxSel - 1];
-    char sw[44];
+    char sw[64];
     snprintf(sw, sizeof(sw), T(S_BOX_SWAP),
              b.nick[0] ? b.nick : dexName(b.dex));
     uiSetColor(UI_BAR_WARN);
