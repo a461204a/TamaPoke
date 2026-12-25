@@ -172,6 +172,8 @@
     'Serial port is not ready. Close any other application using it and try again.':
       '序列埠尚未就緒。請關閉其他佔用此連接埠的程式，或重新插拔 USB 後再試。',
     'Failed to download manifest': '無法下載韌體清單（manifest.json），請檢查網路連線。',
+    'Failed to initialize. Try resetting your device or holding the BOOT button while clicking INSTALL.':
+      '初始化失敗。請先拔插 USB，或按住開發板左下角 BOOT 鍵再插回 USB 並重新點擊「開始安裝」。',
   };
 
   function translateText(raw, parentTag) {
@@ -185,6 +187,9 @@
     if ((m = /^Install (.+)$/.exec(trimmed))) return `安裝 ${m[1]}`;
     if ((m = /^Update (.+)$/.exec(trimmed))) return `更新 ${m[1]}`;
     if ((m = /^Connected to (.+)$/.exec(trimmed))) return `已連線至 ${m[1]}`;
+    if ((m = /^Your (.+) board is not supported\.$/.exec(trimmed))) {
+      return `不支援此開發板晶片（${m[1]}），本韌體僅適用於 ESP32-S3。`;
+    }
     if (/^Do you want to erase the device before installing\b/.test(trimmed)) {
       return '安裝「TamaPoke 繁體中文版」前要清除開發板上的舊資料嗎？（全新開發板首次安裝建議勾選；升級韌體若要保留寶可夢存檔、圖鑑與 Wi-Fi 設定，請勿勾選！）';
     }

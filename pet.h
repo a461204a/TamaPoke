@@ -297,6 +297,7 @@ public:
   void release();  // soltar (pulsacion larga + confirmar)
   void syncClock(uint32_t nowEpoch);  // aplica el tiempo transcurrido apagado
   void setClock(uint32_t nowEpoch);   // fija la hora sin aplicar progresion
+  uint32_t savedSeenEpoch() { return prefs.getUInt("seen", 0); }
   void startFarewell();  // tambien usable desde la consola serie (BYE)
   // Retire on demand. Before the farewell is earned this is the SAME ceremony
   // -- the creature is banked exactly as it would be -- but it hands the next
