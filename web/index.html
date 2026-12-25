@@ -22,12 +22,18 @@
            background:#fff; cursor:pointer; }
   button:hover { background:var(--bg); }
   button:disabled { opacity:.5; cursor:default; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.primary:hover:not(:disabled) { filter:brightness(.95); background:var(--accent); }
+  input[type="text"], input[type="password"] {
+    font: inherit; padding:.5rem .75rem; border-radius:8px; border:1px solid var(--track);
+    background:#fff; color:var(--ink); min-width: 200px; flex: 1 1 200px;
+  }
   esp-web-install-button { display:inline-block; }
   esp-web-install-button[install-unsupported] { display:none; }
   .unsupported { display:none; color:var(--bad); font-weight:600; }
   .row { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; }
-  #log { font-family: ui-monospace, monospace; font-size:.84rem; background:#1b1b25; color:#d8dcf0;
-         border-radius:10px; padding:.75rem 1rem; margin-top:1rem; max-height:240px; overflow:auto; white-space:pre-wrap; display:none; }
+  .logbox { font-family: ui-monospace, monospace; font-size:.84rem; background:#1b1b25; color:#d8dcf0;
+            border-radius:10px; padding:.75rem 1rem; margin-top:1rem; max-height:240px; overflow:auto; white-space:pre-wrap; display:none; }
   .bar { height:10px; background:var(--track); border-radius:5px; overflow:hidden; margin-top:.75rem; display:none; }
   .bar > div { height:100%; width:0; background:var(--ok); transition: width .15s; }
   code { background:#0001; padding:.1em .4em; border-radius:5px; }
@@ -43,7 +49,7 @@
   <p class="sub">專為 <b>Waveshare ESP32-S3-Touch-AMOLED-1.75</b> 打造的寶可夢電子雞（第 1～7 世代共 809 隻）。<br>
      直接用瀏覽器一鍵安裝，免裝 Arduino IDE、免裝驅動程式。</p>
   <div class="badges">
-    <span class="badge">🇹🇼 完整繁體中文介面／招式／屬性／道館</span>
+    <span class="badge">🇹🇼 預設繁體中文介面／招式／屬性／道館</span>
     <span class="badge">⚡ 省電降幀＋Light Sleep＋三段亮度</span>
     <span class="badge">🔋 電量％顯示＋低電量安全關機</span>
     <span class="badge">📡 選配 Wi-Fi NTP / 藍牙手機校時</span>
@@ -70,9 +76,9 @@
       <span slot="not-allowed">需要透過 HTTPS 開啟本頁面。</span>
     </esp-web-install-button>
     <p class="note warn" style="padding:10px 12px;border-radius:8px;margin-top:1rem;margin-bottom:0">
-       🔄 <b>更新韌體時請不要勾選「Erase device」：</b><br>
-       本安裝器採四分段燒錄，會自動跳過 NVS 存檔區（<code>0x9000..0xE000</code>）。直接按 <b>Next</b> 即可保留你的寶可夢、圖鑑與徽章；若勾選「Erase device」則會整顆清空且無法復原。microSD 卡上的精靈圖兩者皆不會被清除。<br><br>
-       💡 重要存檔建議先透過 Serial Console 執行 <code>EXPORT</code> 備份，需要時可貼回 <code>IMPORT</code> 還原。</p>
+       🔄 <b>全新板首次安裝建議勾選「清除裝置資料」，更新韌體請不要勾選：</b><br>
+       本安裝器採四分段燒錄，會自動跳過 NVS 存檔區（<code>0x9000..0xE000</code>）。升級時直接按<b>下一步</b>即可保留你的寶可夢、圖鑑、徽章與 Wi-Fi 設定；若勾選「清除裝置資料」則會整顆清空且無法復原。microSD 卡上的精靈圖兩者皆不會被清除。<br><br>
+       💡 重要存檔建議先透過控制台執行 <code>EXPORT</code> 備份，需要時可貼回 <code>IMPORT</code> 還原。</p>
   </div>
 
   <h2><span class="num">2</span>將精靈圖載入 microSD 卡</h2>
@@ -87,6 +93,7 @@
        請先關閉步驟 1 的安裝視窗（同時間只有一個程式能使用序列埠）。</p>
     <div class="row">
       <button id="connect">🔌 連接開發板</button>
+      <button id="disconnect" hidden>⏏️ 斷開連接埠</button>
       <button id="auto" data-region="kanto" disabled>⬇️ 關都 (~40 MB)</button>
       <button id="autoj" data-region="johto" disabled>⬇️ 城都 (~28 MB)</button>
       <button id="autoh" data-region="hoenn" disabled>⬇️ 豐緣 (~39 MB)</button>
@@ -96,14 +103,33 @@
       <button id="autoa" data-region="alola" disabled>⬇️ 阿羅拉 (~28 MB)</button>
     </div>
     <p class="note">已有自己的 <code>.bin</code> 檔？<label style="cursor:pointer;text-decoration:underline">手動選擇檔案<input id="files" type="file" accept=".bin" multiple disabled hidden></label></p>
-    <p class="note info">✅ 首次開機在「選擇你的地區」或「選擇御三家」畫面底部，直接點語言鈕即可切換成 <b>繁中 &gt;</b>（之後也可在畫面往下滑開啟設定頁切換語言與 <b>亮／中／暗</b> 螢幕亮度）。</p>
+    <p class="note info">✅ 首次開機預設即為<b>繁體中文介面</b>，也可於開局畫面底部或遊戲設定頁隨時切換其他語言與 <b>亮／中／暗</b> 螢幕亮度。</p>
     <div class="bar" id="bar"><div></div></div>
-    <pre id="log"></pre>
+    <pre id="log" class="logbox"></pre>
+  </div>
+
+  <h2><span class="num">3</span>選配：一鍵設定台灣時區與 Wi-Fi 自動對時</h2>
+  <div class="step">
+    <p style="margin-top:0">設定一次後，開發板每次開機都會在背景自動連 Wi-Fi 校對台灣時間（<code>CST-8</code>），對時完成即關閉 Wi-Fi 省電。<b>僅支援 2.4 GHz Wi-Fi</b>。</p>
+    <div class="row" style="margin-bottom:.6rem">
+      <input id="wifi-ssid" type="text" maxlength="32" placeholder="2.4 GHz Wi-Fi 名稱（SSID）" autocomplete="off">
+      <input id="wifi-pass" type="password" maxlength="63" placeholder="Wi-Fi 密碼（無密碼可留空）" autocomplete="off">
+      <label class="note" style="display:inline-flex;align-items:center;gap:.3rem;cursor:pointer">
+        <input id="wifi-show" type="checkbox"> 顯示密碼
+      </label>
+    </div>
+    <div class="row">
+      <button id="wifi-apply" class="primary">🌐 設台灣時區並 Wi-Fi 對時</button>
+      <button id="tz-only">🕒 僅設台灣時區（離線）</button>
+      <button id="wifi-clear">🧹 清除 Wi-Fi 設定</button>
+    </div>
+    <p class="note" style="margin-bottom:0">若尚未在步驟 2 連接開發板，點選上方按鈕會直接請你選擇開發板序列埠（請先關閉步驟 1 視窗）。</p>
+    <pre id="timelog" class="logbox"></pre>
   </div>
 
   <h2>操作說明</h2>
-  <p>孵蛋、餵食、玩小遊戲、訓練、打道館與連線對戰。輕點寶可夢可摸頭；左右滑開啟圖鑑、上滑開啟能力卡、下滑開啟時間／音量／亮度／語言設定；實體 PWR 鍵短按關螢幕（口袋防誤觸，需再按 PWR 喚醒）、長按 4 秒關機。完整說明請見 <a href="https://github.com/a461204a/TamaPoke" target="_blank">GitHub 儲存庫</a>。</p>
-  <p class="note">選配自動校時（預設全離線）：透過 USB Serial（115200）輸入 <code>TZ CST-8</code>（台灣時區）、<code>WIFISSID</code> / <code>WIFIPASS</code> / <code>WIFISYNC</code>（Wi-Fi NTP）或 <code>BTPAIR</code> / <code>BTSYNC</code>（藍牙手機對時）。</p>
+  <p>孵蛋、餵食、玩小遊戲、訓練、打道館與連線對戰。輕點寶可夢可摸頭；<b>點擊最上方寶可夢名字</b>開啟主選單與<b>設定</b>（時間／音量／亮度／語言）；上滑開啟能力卡、下滑開啟訓練家卡、左滑道館與連線對戰、右滑隊伍與電腦箱子；實體 PWR 鍵短按關螢幕（口袋防誤觸，需再按 PWR 喚醒）、長按 4 秒關機。完整說明請見 <a href="https://github.com/a461204a/TamaPoke" target="_blank">GitHub 儲存庫</a>。</p>
+  <p class="note">其他自動對時方式：亦可透過序列埠控制台輸入 <code>BTPAIR</code> / <code>BTSYNC</code> 與支援藍牙 CTS 的手機配對校時。</p>
   <p class="note">原版 TamaPoke 由 <b>Quique Tortosa</b> 建立 — <a href="https://github.com/socquique/TamaPoke" target="_blank">socquique/TamaPoke</a>；第 1～7 世代／對戰／道館／LAN 分支來自 <a href="https://github.com/DylanPDao/TamaPoke" target="_blank">DylanPDao/TamaPoke</a>。精靈圖取自 <a href="https://github.com/PMDCollab/SpriteCollab" target="_blank">PMD SpriteCollab</a>（CC BY-NC）。Pokémon 為 Nintendo / Game Freak 商標。非商業個人專案。</p>
 </div>
 
@@ -111,21 +137,138 @@
         integrity="sha384-9XfyvAabgkISlB/Xb3OpshGKpZx0TOt5Mmu78SeiNU3so/p4o2s9m66vy6Utdnom"
         src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js"></script>
 <script>
-const log = (m) => { const el = document.getElementById('log'); el.style.display='block';
-  el.textContent += m + '\n'; el.scrollTop = el.scrollHeight; };
+// ---------- ESP Web Tools 彈窗即時繁體中文化（保留官方 SRI 套件不更動 DOM 結構） ----------
+(function localizeEwtDialogs() {
+  const EXACT = {
+    'Erase device': '清除裝置資料',
+    'Confirm Installation': '確認安裝',
+    'Erase User Data': '清除使用者資料',
+    'Logs & Console': '序列埠紀錄與控制台（Console）',
+    'Logs': '序列埠控制台',
+    'Installing': '正在燒錄韌體',
+    'Installation failed': '安裝失敗',
+    'Installation complete!': '安裝完成！請關閉此視窗再進行下一步。',
+    'Error': '發生錯誤',
+    'Connecting': '連線中...',
+    'Preparing installation': '準備燒錄環境...',
+    'Erasing': '正在清除快閃記憶體...',
+    'Wrapping up': '正在完成最後設定...',
+    'Keep this page visible to prevent slow down': '請保持此視窗顯示於前景，避免傳輸變慢',
+    'All data on the device will be erased.': '⚠️ 開發板上的所有舊資料將會被清除。',
+    'Do you want to reset your device and erase all user data from your device?':
+      '確定要重設開發板並清除所有使用者資料嗎？',
+    'Back': '返回',
+    'Next': '下一步',
+    'Install': '開始安裝',
+    'Close': '關閉',
+    'Cancel': '取消',
+    'Skip': '略過',
+    'Reset Device': '重啟開發板',
+    'Download Logs': '下載紀錄檔',
+    'Change Wi-Fi': '變更 Wi-Fi',
+    'Visit Device': '開啟裝置頁面',
+    'Serial port is not readable/writable. Close any other application using it and try again.':
+      '無法讀寫序列埠。請先關閉其他佔用此連接埠的程式或分頁後再試。',
+    'Serial port is not ready. Close any other application using it and try again.':
+      '序列埠尚未就緒。請關閉其他佔用此連接埠的程式，或重新插拔 USB 後再試。',
+    'Failed to download manifest': '無法下載韌體清單（manifest.json），請檢查網路連線。',
+  };
+
+  function translateText(raw, parentTag) {
+    const trimmed = raw.replace(/\s+/g, ' ').trim();
+    if (!trimmed) return null;
+    if (trimmed === 'Erase device' && parentTag === 'LABEL') {
+      return '清除裝置資料（首次安裝建議勾選；升級保留存檔請勿勾選）';
+    }
+    if (EXACT[trimmed]) return EXACT[trimmed];
+    let m;
+    if ((m = /^Install (.+)$/.exec(trimmed))) return `安裝 ${m[1]}`;
+    if ((m = /^Update (.+)$/.exec(trimmed))) return `更新 ${m[1]}`;
+    if ((m = /^Connected to (.+)$/.exec(trimmed))) return `已連線至 ${m[1]}`;
+    if (/^Do you want to erase the device before installing\b/.test(trimmed)) {
+      return '安裝「TamaPoke 繁體中文版」前要清除開發板上的舊資料嗎？（全新開發板首次安裝建議勾選；升級韌體若要保留寶可夢存檔、圖鑑與 Wi-Fi 設定，請勿勾選！）';
+    }
+    if ((m = /^Do you want to (install|update to) (.+)\?$/.exec(trimmed))) {
+      return `確定要${m[1] === 'install' ? '安裝' : '更新至'} ${m[2]} 嗎？`;
+    }
+    if ((m = /^Your device is running (.+)\.$/.exec(trimmed))) {
+      return `目前開發板上的版本為 ${m[1]}。`;
+    }
+    if (/^This will take (?:a minute|2 minutes)\.$/.test(trimmed)) {
+      return '大約需要 1～2 分鐘。';
+    }
+    return null;
+  }
+
+  const observed = new WeakSet();
+
+  function walkAndTranslate(root) {
+    if (!root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const parentTag = node.parentElement ? node.parentElement.tagName : '';
+        if (parentTag === 'STYLE' || parentTag === 'SCRIPT' || parentTag === 'PRE') continue;
+        const rep = translateText(node.nodeValue, parentTag);
+        if (rep && node.nodeValue !== rep) node.nodeValue = rep;
+      } else if (node.nodeType === Node.ELEMENT_NODE && node.shadowRoot) {
+        observeRoot(node.shadowRoot);
+      }
+    }
+  }
+
+  function observeRoot(root) {
+    if (!root || observed.has(root)) return;
+    observed.add(root);
+    walkAndTranslate(root);
+    const mo = new MutationObserver(() => walkAndTranslate(root));
+    mo.observe(root, { childList: true, subtree: true, characterData: true });
+  }
+
+  const bodyObserver = new MutationObserver((muts) => {
+    for (const mut of muts) {
+      for (const n of mut.addedNodes) {
+        if (n.nodeType === Node.ELEMENT_NODE && n.tagName === 'EWT-INSTALL-DIALOG') {
+          if (n.shadowRoot) observeRoot(n.shadowRoot);
+          else setTimeout(() => { if (n.shadowRoot) observeRoot(n.shadowRoot); }, 50);
+        }
+      }
+    }
+  });
+  bodyObserver.observe(document.body, { childList: true });
+})();
+
+// ---------- Web Serial 共用連線與傳輸邏輯 ----------
+const appendLog = (id, m) => {
+  const el = document.getElementById(id);
+  el.style.display = 'block';
+  el.textContent += m + '\n';
+  el.scrollTop = el.scrollHeight;
+};
+const log = (m) => appendLog('log', m);
+const tlog = (m) => appendLog('timelog', m);
+
 const supported = 'serial' in navigator;
 if (!supported) document.getElementById('unsupported').style.display = 'block';
 
-let port, reader, writer, lineBuf = '';
+let port, reader, writer, lineBuf = '', serialBusy = false;
+
 async function readLine(timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   while (true) {
     const nl = lineBuf.indexOf('\n');
     if (nl >= 0) { const l = lineBuf.slice(0, nl).trim(); lineBuf = lineBuf.slice(nl + 1); return l; }
-    if (Date.now() > deadline) return null;
-    const { value, done } = await reader.read();
-    if (done) return null;
-    lineBuf += new TextDecoder().decode(value);
+    const rem = deadline - Date.now();
+    if (rem <= 0) return null;
+    let timer;
+    const res = await Promise.race([
+      reader.read(),
+      new Promise((resolve) => { timer = setTimeout(() => resolve({ timeout: true }), rem); }),
+    ]);
+    clearTimeout(timer);
+    if (res.timeout || res.done) return null;
+    lineBuf += new TextDecoder().decode(res.value);
   }
 }
 
@@ -141,6 +284,42 @@ async function waitFor(token, timeoutMs = 6000) {
 }
 
 const enc = new TextEncoder();
+
+async function ensureConnected(logger) {
+  if (port && reader && writer) return true;
+  if (!supported) { logger('目前的瀏覽器不支援 Web Serial，請改用電腦版 Chrome 或 Edge。'); return false; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    reader = port.readable.getReader();
+    writer = port.writable.getWriter();
+    lineBuf = '';
+    document.getElementById('connect').disabled = true;
+    document.getElementById('disconnect').hidden = false;
+    logger('已連線。');
+    return true;
+  } catch (e) {
+    logger('無法連線：' + e.message);
+    return false;
+  }
+}
+
+async function disconnectSerial() {
+  try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
+  try { if (writer) { writer.releaseLock(); } } catch (e) {}
+  try { if (port) { await port.close(); } } catch (e) {}
+  port = reader = writer = null;
+  lineBuf = '';
+  document.getElementById('connect').disabled = false;
+  document.getElementById('disconnect').hidden = true;
+  for (const b of document.querySelectorAll('[data-region]')) b.disabled = true;
+  document.getElementById('files').disabled = true;
+}
+
+document.getElementById('disconnect').onclick = async () => {
+  await disconnectSerial();
+  log('已斷開連接埠。');
+};
 
 async function sendOne(name, data) {
   await writer.write(enc.encode(`PUT ${name} ${data.length}\n`));
@@ -187,13 +366,10 @@ function enableSpriteButtons() {
 }
 
 document.getElementById('connect').onclick = async () => {
+  if (serialBusy) return;
+  serialBusy = true;
   try {
-    port = await navigator.serial.requestPort();
-    await port.open({ baudRate: 115200 });
-    reader = port.readable.getReader();
-    writer = port.writable.getWriter();
-    lineBuf = '';
-    log('已連線。');
+    if (!await ensureConnected(log)) return;
     await writer.write(enc.encode('SDINFO\n'));
     let ready = true, canFormat = false;
     const sdDeadline = Date.now() + 3000;
@@ -210,14 +386,17 @@ document.getElementById('connect').onclick = async () => {
       log('請選擇要下載的地區精靈圖包。');
       enableSpriteButtons();
     }
-    document.getElementById('connect').disabled = true;
-  } catch (e) { log('無法連線：' + e.message); }
+  } finally {
+    serialBusy = false;
+  }
 };
 
 document.getElementById('doformat').onclick = async () => {
+  if (serialBusy) return;
   if (!confirm('此操作會清空 microSD 卡上的所有資料並格式化為 FAT32，確定要繼續嗎？')) return;
   const btn = document.getElementById('doformat');
   btn.disabled = true;
+  serialBusy = true;
   try {
     log('正在將 microSD 格式化為 FAT32...');
     await writer.write(enc.encode('SDFORMAT\n'));
@@ -229,6 +408,7 @@ document.getElementById('doformat').onclick = async () => {
       log('格式化失敗，請確認記憶卡是否插妥，重啟開發板後重新整理頁面。');
     }
   } catch (e) { log('格式化失敗：' + e.message); }
+  serialBusy = false;
   btn.disabled = false;
 };
 
@@ -273,32 +453,141 @@ const REGION_ZH = {
 };
 
 async function loadRegion(btn) {
+  if (serialBusy) { log('目前有其他傳輸正在進行中，請稍候。'); return; }
   const region = btn.dataset.region;
   const label = REGION_ZH[region] || region;
   if (!writer) { log('請先連接開發板。'); return; }
+  serialBusy = true;
   btn.disabled = true;
-  log(`正在下載「${label}」精靈圖包...`);
-  let items;
   try {
-    items = parsePak(await fetchPak(region));
-  } catch (e) {
-    log(`下載「${label}」圖檔包失敗：` + e.message);
-    btn.disabled = false;
-    return;
+    log(`正在下載「${label}」精靈圖包...`);
+    let items;
+    try {
+      items = parsePak(await fetchPak(region));
+    } catch (e) {
+      log(`下載「${label}」圖檔包失敗：` + e.message);
+      btn.disabled = false;
+      return;
+    }
+    log(`共 ${items.length} 個檔案，正在透過 USB 寫入 microSD...`);
+    await sendAll(items);
+    log(`「${label}」傳輸結束！可以繼續載入其他地區，或直接重啟遊玩。`);
+  } finally {
+    serialBusy = false;
   }
-  log(`共 ${items.length} 個檔案，正在透過 USB 寫入 microSD...`);
-  await sendAll(items);
-  log(`「${label}」傳輸結束！可以繼續載入其他地區，或直接重啟遊玩。`);
 }
 
 for (const b of document.querySelectorAll('[data-region]')) b.onclick = () => loadRegion(b);
 
 document.getElementById('files').onchange = async (ev) => {
-  const files = [...ev.target.files];
-  const items = [];
-  for (const f of files) items.push({ name: 'mons/' + f.name, data: new Uint8Array(await f.arrayBuffer()) });
-  log(`共 ${items.length} 個檔案，正在寫入...`);
-  await sendAll(items);
+  if (serialBusy) return;
+  serialBusy = true;
+  try {
+    const files = [...ev.target.files];
+    const items = [];
+    for (const f of files) items.push({ name: 'mons/' + f.name, data: new Uint8Array(await f.arrayBuffer()) });
+    log(`共 ${items.length} 個檔案，正在寫入...`);
+    await sendAll(items);
+  } finally {
+    serialBusy = false;
+  }
+};
+
+// ---------- 步驟 3：一鍵設定台灣時區與 Wi-Fi 自動對時 ----------
+document.getElementById('wifi-show').onchange = (ev) => {
+  document.getElementById('wifi-pass').type = ev.target.checked ? 'text' : 'password';
+};
+
+async function sendSimpleCmd(cmd, expectPrefix = 'OK', timeoutMs = 4000) {
+  await writer.write(enc.encode(cmd + '\n'));
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const l = await readLine(deadline - Date.now());
+    if (l === null) return { ok: false, line: null };
+    if (l.startsWith(expectPrefix)) return { ok: true, line: l };
+    if (l.startsWith('ERR')) return { ok: false, line: l };
+  }
+  return { ok: false, line: null };
+}
+
+function setTimeBtnsDisabled(disabled) {
+  for (const id of ['wifi-apply', 'tz-only', 'wifi-clear']) {
+    document.getElementById(id).disabled = disabled;
+  }
+}
+
+document.getElementById('tz-only').onclick = async () => {
+  if (serialBusy) { tlog('序列埠忙碌中，請稍候。'); return; }
+  serialBusy = true;
+  setTimeBtnsDisabled(true);
+  try {
+    if (!await ensureConnected(tlog)) return;
+    tlog('正在設定台灣時區（CST-8）...');
+    const r = await sendSimpleCmd('TZ CST-8', 'OK');
+    tlog(r.ok ? '✅ 台灣時區設定完成！' : '❌ 設定失敗，請確認開發板已正常開機並重新連線。');
+  } finally {
+    serialBusy = false;
+    setTimeBtnsDisabled(false);
+  }
+};
+
+document.getElementById('wifi-clear').onclick = async () => {
+  if (serialBusy) { tlog('序列埠忙碌中，請稍候。'); return; }
+  serialBusy = true;
+  setTimeBtnsDisabled(true);
+  try {
+    if (!await ensureConnected(tlog)) return;
+    tlog('正在清除開發板內的 Wi-Fi 設定...');
+    const r = await sendSimpleCmd('WIFICLR', 'OK');
+    tlog(r.ok ? '✅ 已清除 Wi-Fi 帳密，恢復全離線模式。' : '❌ 清除失敗，請重新連線後再試。');
+  } finally {
+    serialBusy = false;
+    setTimeBtnsDisabled(false);
+  }
+};
+
+document.getElementById('wifi-apply').onclick = async () => {
+  if (serialBusy) { tlog('序列埠忙碌中，請稍候。'); return; }
+  const ssid = document.getElementById('wifi-ssid').value.trim();
+  const pass = document.getElementById('wifi-pass').value;
+  if (!ssid) { tlog('⚠️ 請先輸入 2.4 GHz Wi-Fi 名稱（SSID）。'); return; }
+  if (/[\r\n]/.test(ssid) || /[\r\n]/.test(pass)) { tlog('⚠️ Wi-Fi 名稱或密碼不能包含換行字元。'); return; }
+
+  serialBusy = true;
+  setTimeBtnsDisabled(true);
+  try {
+    if (!await ensureConnected(tlog)) return;
+    tlog('1/4 設定台灣時區（TZ CST-8）...');
+    if (!(await sendSimpleCmd('TZ CST-8', 'OK')).ok) { tlog('❌ 時區設定失敗。'); return; }
+
+    tlog(`2/4 寫入 Wi-Fi 名稱（${ssid}）...`);
+    if (!(await sendSimpleCmd(`WIFISSID ${ssid}`, 'OK')).ok) { tlog('❌ Wi-Fi 名稱寫入失敗。'); return; }
+
+    tlog('3/4 寫入 Wi-Fi 密碼...');
+    const passCmd = pass.length ? `WIFIPASS ${pass}` : 'WIFIPASS';
+    if (!(await sendSimpleCmd(passCmd, 'OK')).ok) { tlog('❌ Wi-Fi 密碼寫入失敗。'); return; }
+
+    tlog('4/4 正在連線 Wi-Fi 並透過 NTP 校時（最多等待 25 秒）...');
+    if (!(await sendSimpleCmd('WIFISYNC', 'OK')).ok) { tlog('❌ 無法啟動對時。'); return; }
+
+    const deadline = Date.now() + 25000;
+    let synced = false;
+    while (Date.now() < deadline) {
+      const l = await readLine(deadline - Date.now());
+      if (l === null) break;
+      if (l.startsWith('Wi-Fi') || l.startsWith('NTP') || l.startsWith('offline:')) tlog('   ' + l);
+      if (l.startsWith('NTP ok')) { synced = true; break; }
+      if (l.startsWith('NTP fail')) break;
+    }
+    if (synced) {
+      tlog('✅ 自動對時成功！之後每次開機都會自動在背景校正成台灣時間。');
+    } else {
+      tlog('⚠️ 尚未收到對時成功訊息，請確認使用的是 2.4 GHz Wi-Fi 且密碼正確後再試一次。');
+    }
+  } finally {
+    serialBusy = false;
+    setTimeBtnsDisabled(false);
+  }
 };
 </script>
 </body>
