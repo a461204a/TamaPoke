@@ -12,7 +12,9 @@
 #include "party.h"
 #include "battle.h"
 #include "trainers.h"
+#include "i18n.h"
 #include <cstdio>
+#include <cstring>
 
 uint32_t g_seed = 4242;
 FakeSerial Serial;
@@ -30,12 +32,13 @@ void startBattle(int16_t dex, uint8_t lvl);
 void battleTap(int16_t x, int16_t y);
 
 extern Pet pet;
-extern uint8_t gymRegion, btlRegion, btlFoeAt, btlMenu, btlMsgCount;
-extern int8_t btlTrainer;
+extern uint8_t gymRegion, btlRegion, btlFoeAt, btlMenu, btlMsgCount, btlSquadN, btlSquadAt;
+extern int8_t btlTrainer, btlSwapWho;
 extern uint16_t squadMask;
 extern bool battleOpen, btlOver, btlWon, btlLink;
 extern uint32_t btlWinUntil;
 extern Combatant btlYou, btlFoe;
+extern char btlMsg[6][80];
 
 static int bad = 0;
 static void ck(bool ok, const char *w) {
@@ -75,7 +78,7 @@ static int playGymToWin(int16_t seenDex[TRAINER_TEAM_MAX]) {
 
 int main() {
   setup();
-  // Lv.60 Swampert-tier starter (Blastoise #9) so type chart & stats sweep cleanly
+  // Lv.60 Blastoise (#9) so type chart & stats sweep cleanly
   pet.dbgHatchAs(9, false);
   pet.ivAtk = pet.ivDef = pet.ivSpe = pet.ivHp = 31;
   pet.ageMinutes = 60u * MINUTES_PER_LEVEL;
@@ -114,11 +117,73 @@ int main() {
   ck(pet.hasBadge(1, 0, false), "johto badge #1 awarded");
   ck(!pet.hasBadge(0, 0, false), "kanto badge #1 still untouched");
 
-  // 3. One-off startBattle() after a gym battle resets btlTrainer & btlLink
+  // 3. One-off startBattle() resets btlTrainer & btlLink and prints S_BTL_WIN on win
   btlLink = true;
-  startBattle(25, 10);
+  startBattle(10, 5);
   ck(battleOpen && btlTrainer == -1 && !btlLink,
      "startBattle resets btlTrainer=-1 and btlLink=false");
+  btlYou.hp = btlYou.maxHp;
+  btlFoe.hp = 1;
+  battleTap(233, 296); // FIGHT
+  battleTap(149, 296); // Move 0 -> win
+  bool sawWin = false, sawLose = false;
+  for (uint8_t i = 0; i < btlMsgCount; i++) {
+    if (strstr(btlMsg[i], T(S_BTL_WIN))) sawWin = true;
+    if (strstr(btlMsg[i], T(S_BTL_LOSE))) sawLose = true;
+  }
+  ck(btlWon && sawWin && !sawLose, "one-off startBattle victory prints S_BTL_WIN, not S_BTL_LOSE");
+  battleOpen = false; btlOver = false; btlMsgCount = 0;
+
+  // 4. gymBadgeCountIn() caps at 8 even after beating all 13 trainers (incl. E4 & Champion)
+  for (uint8_t t = 0; t < TRAINER_COUNT; t++) pet.winBadge(0, t, false);
+  ck(pet.badgeCountIn(0, false) == 13 && pet.gymBadgeCountIn(0, false) == 8,
+     "gymBadgeCountIn stays 8/8 after beating Elite 4 & Champion");
+
+  // 5. Full 6-mon squad: switch to slot 5 via 2x3 UI, then faint -> swaps to surviving slot 0!
+  const int16_t pmon[5] = {6, 25, 94, 131, 143};
+  for (int i = 0; i < 5; i++) {
+    PartyMon m; m.dex = pmon[i]; m.level = 50;
+    m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 25; m.moves[0] = 1;
+    party.add(m);
+  }
+  squadMask = 0xFFFF;
+  gymRegion = 2;
+  startTrainerBattle(0, false);
+  ck(btlSquadN == 6, "full team battle brings all 6 squad pokemon");
+  btlMenu = 2;
+  // Row 2, col 1 of 2x3 compact grid: x = 69+168=237 (center 317), y = 268+74=342 (center 358)
+  battleTap(317, 358);
+  if (btlMsgCount) battleTap(233, 296);
+  ck(btlSquadAt == 5, "compact 2x3 switch menu reaches 6th pokemon (slot 5)");
+
+  // Faint slot 5 while slots 0..4 are alive -> must swap to slot 0, NOT instant defeat
+  btlYou.hp = 1; btlYou.base[SI_ATK] = 1; btlYou.base[SI_SPA] = 1;
+  btlFoe.hp = btlFoe.maxHp; btlFoe.base[SI_ATK] = 999; btlFoe.base[SI_SPA] = 999; btlFoe.base[SI_SPE] = 999;
+  battleTap(233, 296); // FIGHT
+  battleTap(149, 296); // Move 0 -> slot 5 faints
+  ck(!btlOver && btlSwapWho == 0, "fainting in last slot queues swap instead of defeat");
+  if (btlMsgCount) battleTap(233, 296); // triggers btlDoSwap()
+  ck(btlSquadAt == 0 && !btlYou.fainted(), "swapped back to surviving slot 0 cleanly");
+  battleOpen = false; btlOver = false; btlMsgCount = 0; btlSwapWho = -1;
+
+  // 6. Simultaneous poison faint: both faint -> foe swaps in, then player swaps cleanly (no 0-HP zombie)
+  startTrainerBattle(0, false);
+  btlYou.hp = 1; btlYou.ailment = AIL_POISON;
+  btlFoe.hp = 1; btlFoe.ailment = AIL_POISON;
+  uint8_t statusMv = 0;
+  for (uint8_t mv = 1; mv < MOVE_COUNT; mv++)
+    if (MOVE_TBL[mv].power == 0 && MOVE_TBL[mv].effect == EF_STAGE) { statusMv = mv; break; }
+  btlYou.moves[0] = statusMv;
+  for (int i = 0; i < 4; i++) btlFoe.moves[i] = statusMv;
+  battleTap(233, 296); // FIGHT
+  battleTap(149, 296); // status move -> poison KOs both
+  ck(!btlOver && btlSwapWho == 1, "double-KO queues foe swap first");
+  if (btlMsgCount) battleTap(233, 296); // foe swaps in -> must queue player swap (0)
+  ck(!btlOver && btlSwapWho == 0, "after foe swap on double-KO, player swap is queued");
+  if (btlMsgCount) battleTap(233, 296); // player swaps in
+  ck(!btlOver && !btlYou.fainted() && !btlFoe.fainted() && btlSwapWho == -1,
+     "double-KO ends with both sides fielding live pokemon (no 0-HP zombie)");
+  battleOpen = false;
 
   printf("\n%d failures\n", bad);
   return bad ? 1 : 0;

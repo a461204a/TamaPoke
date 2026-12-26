@@ -390,9 +390,9 @@ uint8_t btlMyAct = 0;        // host: our own action, latched until theirs lands
 // uiConfirmRects(). Copies of this geometry in the tap handler are exactly how
 // a YES button ends up somewhere the drawing is not.
 #define CONFIRM_X 73
-#define CONFIRM_Y 156
+#define CONFIRM_Y 136
 #define CONFIRM_W 320
-#define CONFIRM_H 188
+#define CONFIRM_H 208
 #define CONFIRM_BTN_X 93
 #define CONFIRM_BTN_W 280
 #define CONFIRM_BTN_H 52
@@ -1882,7 +1882,7 @@ void onTap(int16_t x, int16_t y) {
       return;
     }
     // the avatar is the only other live target; everything else backs out
-    if (playerPage == 0 && x > CX - 40 && x < CX + 40 && y > 70 && y < 146) {
+    if (playerPage == 0 && playerBadgeRegion == 0 && x > CX - 44 && x < CX + 44 && y >= 64 && y <= 164) {
       pet.avatar = (uint8_t)((pet.avatar + 1) % AVATAR_COUNT);
       pet.flushSave();
       sfxPlay(SFX_TAP);
@@ -3785,6 +3785,22 @@ static void btlShipResult(uint8_t yourMove, uint8_t theirMove,
   lan.sendResult((const uint8_t *)&r, (uint8_t)sizeof(r));
 }
 
+static int8_t btlNextAlivePlayer() {
+  for (uint8_t i = 0; i < btlSquadN; i++) {
+    if (i == btlSquadAt) continue;
+    if (!btlSquad[i].fainted()) return (int8_t)i;
+  }
+  return -1;
+}
+
+static int8_t btlNextAliveFoeLink() {
+  for (uint8_t i = 0; i < btlFoeSquadN; i++) {
+    if (i == btlFoeAt) continue;
+    if (!btlFoeSquad[i].fainted()) return (int8_t)i;
+  }
+  return -1;
+}
+
 // One exchange: both sides act in speed order, then burn/poison chip.
 static void btlResolve(uint8_t yourMove) {
   TurnLog lg;
@@ -3846,27 +3862,35 @@ static void btlResolve(uint8_t yourMove) {
     battleEndTurn(btlFoe, lg);
     if (lg.damage) btlNarrate(btlFoe, btlFoe, lg);
   }
-  // Someone went down. The replacement is NOT swapped in here -- that made the
-  // change instant and read as a jump cut. Flag it, let the sprite drop out of
-  // frame, and swap when the player dismisses the message.
-  if (btlFoe.fainted() && btlLink && btlFoeAt + 1 < btlFoeSquadN) {
-    btlFaintUntil[1] = millis() + BTL_FAINT_MS;
-    btlSwapWho = 1;
-    return;
-  }
-  if (btlFoe.fainted() && btlTrainer >= 0 && btlFoeAt + 1 < BTL_TRAINERS[btlTrainer].count) {
-    btlFaintUntil[1] = millis() + BTL_FAINT_MS;
-    btlSwapWho = 1;
-    return;
-  }
-  if (btlYou.fainted() && btlSquadAt + 1 < btlSquadN) {
-    btlFaintUntil[0] = millis() + BTL_FAINT_MS;
-    btlSwapWho = 0;
-    return;
-  }
-  if (btlFoe.fainted() || btlYou.fainted()) {
+  // Sync live combatant state back into the squad arrays before checking
+  // whether any surviving teammates remain (in ANY slot, not only higher indices).
+  if (btlYou.fainted() || btlFoe.fainted()) {
+    btlSquad[btlSquadAt] = btlYou;
+    if (btlLink && btlFoeAt < btlFoeSquadN) btlFoeSquad[btlFoeAt] = btlFoe;
+    bool foeHasNext = btlLink ? (btlNextAliveFoeLink() >= 0)
+                              : (btlTrainer >= 0 && btlFoeAt + 1 < BTL_TRAINERS[btlTrainer].count);
+    bool youHasNext = (btlNextAlivePlayer() >= 0);
+
+    // Someone went down. The replacement is NOT swapped in here -- that made the
+    // change instant and read as a jump cut. Flag it, let the sprite drop out of
+    // frame, and swap when the player dismisses the message.
+    if (btlFoe.fainted() && !foeHasNext) {
+      // Opponent is out of Pokemon -> player wins even on a double-KO.
+    } else if (btlYou.fainted() && !youHasNext) {
+      // Player is out of Pokemon -> player loses even if foe also fainted.
+    } else if (btlFoe.fainted() && foeHasNext) {
+      btlFaintUntil[1] = millis() + BTL_FAINT_MS;
+      if (btlYou.fainted()) btlFaintUntil[0] = millis() + BTL_FAINT_MS;
+      btlSwapWho = 1;
+      return;
+    } else if (btlYou.fainted() && youHasNext) {
+      btlFaintUntil[0] = millis() + BTL_FAINT_MS;
+      btlSwapWho = 0;
+      return;
+    }
+
     btlOver = true;
-    btlWon = btlFoe.fainted();
+    btlWon = btlFoe.fainted() && !foeHasNext;
     btlNewBadge = false;
     btlTrainGain = 0;
     if (btlWon && btlTrainer >= 0 && !pet.hasBadge(btlRegion, btlTrainer, btlHard)) {
@@ -3891,7 +3915,7 @@ static void btlResolve(uint8_t yourMove) {
     if (btlLink && btlLinkHost) lan.sendEnd(btlWon);
     if (btlLink) { btlSay("%s", btlWon ? T(S_BTL_WIN) : T(S_BTL_LOSE)); return; }
     if (btlWon && btlTrainer >= 0) { btlWinUntil = millis() + 60000; return; }
-    btlSay("%s", T(S_BTL_LOSE));
+    btlSay("%s", btlWon ? T(S_BTL_WIN) : T(S_BTL_LOSE));
   }
 }
 
@@ -4050,7 +4074,7 @@ void renderWin() {
       uiPrint(T(S_BTL_NEWBADGE));
     }
   }
-  snprintf(l, sizeof(l), T(S_BADGES_FMT), pet.badgeCountIn(btlRegion, btlHard));
+  snprintf(l, sizeof(l), T(S_BADGES_FMT), pet.gymBadgeCountIn(btlRegion, btlHard));
   uiSetColor(UI_INK);
   uiSetSize(2);
   uiSetCursor(CX - uiWHalf(l), 316);
@@ -4077,6 +4101,27 @@ void renderWin() {
   uiSetCursor(CX - uiWHalf(T(S_BACK)), 380);
   uiPrint(T(S_BACK));
   gfx->flush();
+}
+
+static void btlSwitchCellRect(uint8_t i, int *x, int *y, int *w, int *h) {
+  if (btlSquadN > 4) {
+    *x = BTL_GRID_X + (i % 2) * (BTL_CELL_W + 8);
+    *y = 268 + (i / 2) * 37;
+    *w = BTL_CELL_W;
+    *h = 33;
+  } else {
+    *x = BTL_CELL_X(i);
+    *y = BTL_CELL_Y(i);
+    *w = BTL_CELL_W;
+    *h = BTL_CELL_H;
+  }
+}
+
+static bool btlSwitchCellHit(uint8_t i, int16_t px, int16_t py) {
+  if (btlSquadN <= 4) return btlCellHit(i, px, py);
+  int x, y, w, h;
+  btlSwitchCellRect(i, &x, &y, &w, &h);
+  return px >= x - 3 && px <= x + w + 3 && py >= y - 2 && py <= y + h + 2;
 }
 
 void renderBattle() {
@@ -4143,19 +4188,21 @@ void renderBattle() {
   } else if (btlMenu == 2) {
     drawBtlBack();
     // who to bring on instead; the current one and anything fainted is inert
-    for (uint8_t i = 0; i < btlSquadN && i < 4; i++) {
-      int x = BTL_CELL_X(i), y = BTL_CELL_Y(i);
+    bool compact = (btlSquadN > 4);
+    for (uint8_t i = 0; i < btlSquadN && i < TRAINER_TEAM_MAX; i++) {
+      int x, y, w, h;
+      btlSwitchCellRect(i, &x, &y, &w, &h);
       const Combatant &m = (i == btlSquadAt) ? btlYou : btlSquad[i];
       bool usable = (i != btlSquadAt) && !m.fainted();
-      gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, usable ? UI_BG_DAY : UI_TRACK);
-      gfx->drawRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, usable ? UI_INK : 0x8410);
+      gfx->fillRoundRect(x, y, w, h, compact ? 8 : 10, usable ? UI_BG_DAY : UI_TRACK);
+      gfx->drawRoundRect(x, y, w, h, compact ? 8 : 10, usable ? UI_INK : 0x8410);
       uiSetColor(usable ? UI_INK : 0x8410);
       uiSetSize(1);
-      uiSetCursor(x + 10, y + 10);
+      uiSetCursor(x + 10, y + (compact ? 4 : 10));
       uiPrint(dispCombatantName(m));
       char hp[20];
       snprintf(hp, sizeof(hp), "%u/%u", m.hp, m.maxHp);
-      uiSetCursor(x + 10, y + 28);
+      uiSetCursor(x + 10, y + (compact ? 20 : 28));
       uiPrint(hp);
     }
   } else {
@@ -4190,17 +4237,18 @@ static void btlDoSwap() {
   uint32_t now = millis();
   if (btlSwapWho == 1 && btlLink) {
     btlFoeSquad[btlFoeAt] = btlFoe;
-    // the next one still standing, not simply the next index
-    uint8_t nxt = btlFoeAt;
-    while (++nxt < btlFoeSquadN && btlFoeSquad[nxt].fainted()) {}
-    if (nxt >= btlFoeSquadN) { btlSwapWho = -1; return; }
-    btlFoeAt = nxt;
+    int8_t nxt = btlNextAliveFoeLink();
+    if (nxt < 0) { btlSwapWho = -1; return; }
+    btlFoeAt = (uint8_t)nxt;
     btlFoe = btlFoeSquad[btlFoeAt];
     btlHpShown[1] = btlFoe.hp;
     btlSyncSprite(1, btlFoe);
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = now + BTL_ENTER_MS;
     btlSay(T(S_BTL_SENDS), lan.peerName, dispCombatantName(btlFoe));
+    // Simultaneous faint (burn/poison/recoil): player still needs a swap.
+    btlSwapWho = (btlYou.fainted() && btlNextAlivePlayer() >= 0) ? 0 : -1;
+    return;
   } else if (btlSwapWho == 1) {
     const Trainer &t = BTL_TRAINERS[btlTrainer];
     btlFoeAt++;
@@ -4211,9 +4259,14 @@ static void btlDoSwap() {
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = now + BTL_ENTER_MS;
     btlSay(T(S_BTL_SENDS), trainerNameLoc(btlRegion % GYM_REGIONS, btlTrainer), dispCombatantName(btlFoe));
+    // Simultaneous faint (burn/poison/recoil): player still needs a swap.
+    btlSwapWho = (btlYou.fainted() && btlNextAlivePlayer() >= 0) ? 0 : -1;
+    return;
   } else if (btlSwapWho == 0) {
     btlSquad[btlSquadAt] = btlYou;     // remember how battered it was
-    btlSquadAt++;
+    int8_t nxt = btlNextAlivePlayer();
+    if (nxt < 0) { btlSwapWho = -1; return; }
+    btlSquadAt = (uint8_t)nxt;
     btlYou = btlSquad[btlSquadAt];
     btlHpShown[0] = btlYou.hp;
     btlSyncSprite(0, btlYou);
@@ -4312,8 +4365,8 @@ void battleTap(int16_t x, int16_t y) {
   }
   if (btlMenu == 2) {
     if (btlBackTap(x, y)) return;
-    for (uint8_t i = 0; i < btlSquadN && i < 4; i++) {
-      if (!btlCellHit(i, x, y)) continue;
+    for (uint8_t i = 0; i < btlSquadN && i < TRAINER_TEAM_MAX; i++) {
+      if (!btlSwitchCellHit(i, x, y)) continue;
       const Combatant &m = (i == btlSquadAt) ? btlYou : btlSquad[i];
       if (i == btlSquadAt || m.fainted()) { sfxPlay(SFX_DENY); return; }
       sfxPlay(SFX_TAP);
@@ -4994,11 +5047,11 @@ void renderGyms() {
     uiSetColor(open_ ? UI_INK : UI_TRACK);
     uiSetSize(2);
     uiSetCursor(84, y + 8);
-    uiPrint(trainerNameLoc(gymRegion % GYM_REGIONS, i));
+    uiPrint(trainerNameLoc(gymRegion % GYM_REGIONS, idx));
     uiSetSize(1);
-    uiSetColor(UI_TRACK);
+    uiSetColor(done ? 0x632C : UI_TRACK);
     uiSetCursor(84, y + 28);
-    uiPrint(open_ ? trainerPlaceLoc(gymRegion % GYM_REGIONS, i) : T(S_LOCKED));
+    uiPrint(open_ ? trainerPlaceLoc(gymRegion % GYM_REGIONS, idx) : T(S_LOCKED));
     // the level of the strongest creature: the honest measure of the wall
     uint8_t top = 0;
     for (int k = 0; k < t.count; k++)
@@ -5202,7 +5255,7 @@ static void renderRegionPick(uint8_t mode) {
     if (!open)
       snprintf(sub, sizeof(sub), "%s", T(S_NEED_PACK));
     else if (mode == RPICK_FOR_GYMS)
-      snprintf(sub, sizeof(sub), T(S_BADGES_FMT), pet.badgeCountIn(i, gymHard));
+      snprintf(sub, sizeof(sub), T(S_BADGES_FMT), pet.gymBadgeCountIn(i, gymHard));
     else if (mode == RPICK_FOR_DEX)
       snprintf(sub, sizeof(sub), "%u/%u",
                pet.registeredCountIn(REGIONS[i].lo, REGIONS[i].hi),
@@ -6046,17 +6099,17 @@ void drawConfirmPanel(const char *q, const char *sub1, const char *sub2,
   gfx->drawRoundRect(CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H, 16, UI_INK);
   uiSetColor(UI_INK);
   uiSetSize(2);
-  uiSetCursor(CX - uiWHalf(q), 176);
+  uiSetCursor(CX - uiWHalf(q), (sub1 || sub2) ? 148 : 166);
   uiPrint(q);
   if (sub1 || sub2) {
     uiSetSize(1);
     uiSetColor(subCol);
     if (sub1) {
-      uiSetCursor(CX - uiWHalf(sub1), sub2 ? 188 : 194);
+      uiSetCursor(CX - uiWHalf(sub1), sub2 ? 170 : 176);
       uiPrint(sub1);
     }
     if (sub2) {
-      uiSetCursor(CX - uiWHalf(sub2), 197);
+      uiSetCursor(CX - uiWHalf(sub2), 186);
       uiPrint(sub2);
     }
     uiSetSize(2);

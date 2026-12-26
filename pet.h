@@ -257,6 +257,14 @@ public:
     while (v) { n += v & 1; v >>= 1; }
     return n;
   }
+  // Only the 8 gym badges (bits 0..7), excluding Elite 4 & Champion so "X/8"
+  // counters never overflow to 13/8.
+  uint8_t gymBadgeCountIn(uint8_t rg, bool hard) const {
+    uint16_t v = badgeMask(rg, hard) & 0x00FFu;
+    uint8_t n = 0;
+    while (v) { n += v & 1; v >>= 1; }
+    return n;
+  }
   // Every region's badges together, for the player card's running total.
   uint8_t badgeCount(bool hard) const {
     uint8_t n = 0;
