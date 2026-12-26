@@ -187,6 +187,15 @@ int main() {
     battleAct(a, b, findMove("SOLAR BEAM"), lg);
     battleAct(b, a, quick, lg);
     ck(a.hp < a.maxHp, "Solar Beam leaves its user exposed while charging");
+    // A disrupted charge (sleep/freeze/paralysis/confusion) must drop invulnerability.
+    a.hp = a.maxHp; a.charging = 0; a.ailment = AIL_NONE;
+    battleAct(a, b, dig, lg);
+    ck(a.charging == dig, "Dig starts charging");
+    a.ailment = AIL_SLEEP; a.ailTurns = 3;
+    battleAct(a, b, dig, lg);
+    ck(lg.skipped && a.charging == 0, "sleep disrupts charging Dig");
+    battleAct(b, a, quick, lg);
+    ck(!lg.missed && a.hp < a.maxHp, "sleeping creature is no longer invulnerable underground");
   }
 
   // --- a full fight terminates and someone wins

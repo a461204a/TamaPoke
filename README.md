@@ -3,7 +3,7 @@
 [![網頁一鍵安裝](https://img.shields.io/badge/網頁安裝-Chrome%20%2F%20Edge-FF6B00?logo=googlechrome&logoColor=white)](https://a461204a.github.io/TamaPoke/web/)
 [![MakerWorld 3D 外殼](https://img.shields.io/badge/MakerWorld-3D%20列印外殼-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/zh/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
 ![開發板](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![韌體版本](https://img.shields.io/badge/firmware-v3.11.2-8A2BE2)
+![韌體版本](https://img.shields.io/badge/firmware-v3.11.3-8A2BE2)
 ![授權](https://img.shields.io/badge/code-MIT%20%2F%20CC%20BY--NC--SA-blue)
 ![介面語言](https://img.shields.io/badge/languages-7%20(含繁體中文)-FFCB05)
 [![Stars](https://img.shields.io/github/stars/a461204a/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/a461204a/TamaPoke/stargazers)

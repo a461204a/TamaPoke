@@ -140,14 +140,14 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
   if (atk.recharge) { atk.recharge = false; log.skipped = true; return; }
   if (atk.ailment == AIL_FREEZE) {
     if (random(100) < 20) atk.ailment = AIL_NONE;   // thaws
-    else { log.skipped = true; return; }
+    else { atk.charging = 0; log.skipped = true; return; }
   }
   if (atk.ailment == AIL_SLEEP) {
     if (atk.ailTurns) atk.ailTurns--;
     if (atk.ailTurns == 0) atk.ailment = AIL_NONE;
-    else { log.skipped = true; return; }
+    else { atk.charging = 0; log.skipped = true; return; }
   }
-  if (atk.ailment == AIL_PARA && random(100) < 25) { log.skipped = true; return; }
+  if (atk.ailment == AIL_PARA && random(100) < 25) { atk.charging = 0; log.skipped = true; return; }
   if (atk.confuseTurns) {
     atk.confuseTurns--;
     if (random(100) < 33) {               // hits itself instead
@@ -155,6 +155,7 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
                           atk.base[SI_ATK] / (atk.base[SI_DEF] ? atk.base[SI_DEF] : 1) / 50 + 2;
       log.damage = self < atk.hp ? self : atk.hp;
       hurt(atk, self);
+      atk.charging = 0;
       log.hurtSelf = true;
       return;
     }
