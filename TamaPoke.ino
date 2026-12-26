@@ -945,7 +945,11 @@ void loop() {
     btTimeStart(45000, false);
   }
   if (lanRadioActive && btTimeBusy()) btTimeStop();
-  btTimePoll();
+  uint32_t btEp = btTimeTakeEpoch();
+  if (btEp) {
+    applyNetEpoch(btEp);
+    Serial.printf("BLE time applied epoch=%lu rtc=%lu\n", (unsigned long)btEp, (unsigned long)rtcEpoch());
+  }
 #endif
 
   // vuelca el autoguardado periodico SOLO con la pantalla atenuada/apagada o
@@ -3825,6 +3829,12 @@ static int8_t btlNextAliveFoeLink() {
   return -1;
 }
 
+static void btlClearVolatile(Combatant &c) {
+  for (int i = 0; i < SI_COUNT; i++) c.stage[i] = 0;
+  c.confuseTurns = 0;
+  c.charging = 0;
+}
+
 // One exchange: both sides act in speed order, then burn/poison chip.
 static void btlResolve(uint8_t yourMove) {
   TurnLog lg;
@@ -3840,6 +3850,7 @@ static void btlResolve(uint8_t yourMove) {
     if (LINK_ACT_IS_SWITCH(act)) {
       uint8_t to = LINK_ACT_SLOT(act);
       if (to < btlFoeSquadN && to != btlFoeAt && !btlFoeSquad[to].fainted()) {
+        btlClearVolatile(btlFoe);
         btlFoeSquad[btlFoeAt] = btlFoe;     // remember how battered it was
         btlFoeAt = to;
         btlFoe = btlFoeSquad[to];
@@ -4305,6 +4316,7 @@ static void btlDoSwap() {
 // being a free look at the matchup every round.
 static void btlSwitchTo(uint8_t i) {
   if (i >= btlSquadN || i == btlSquadAt) return;
+  btlClearVolatile(btlYou);
   btlSquad[btlSquadAt] = btlYou;
   btlSquadAt = i;
   btlYou = btlSquad[i];

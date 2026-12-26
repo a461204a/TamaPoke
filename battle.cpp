@@ -18,7 +18,12 @@ static void fill(Combatant &c, int16_t dex, uint8_t lvl, uint16_t hp,
 void combatantFromPet(Combatant &c, const Pet &p) {
   fill(c, p.speciesId, p.level(), p.vitStat(), p.atkStat(), p.defStat(),
        p.spaStat(), p.spdStat(), p.speStat());
-  for (int i = 0; i < MOVE_SLOTS; i++) c.moves[i] = p.moves[i];
+  bool any = false;
+  for (int i = 0; i < MOVE_SLOTS; i++) {
+    c.moves[i] = p.moves[i];
+    if (c.moves[i]) any = true;
+  }
+  if (!any) c.moves[0] = 1;  // TACKLE fallback
   c.shiny = p.shiny;
   const char *nm = p.nick[0] ? p.nick : DEX_TBL[p.speciesId].name;
   snprintf(c.name, sizeof(c.name), "%s", nm);
@@ -27,7 +32,12 @@ void combatantFromPet(Combatant &c, const Pet &p) {
 void combatantFromParty(Combatant &c, const PartyMon &m) {
   fill(c, m.dex, (uint8_t)m.level, party.vitOf(m), party.atkOf(m), party.defOf(m),
        party.spaOf(m), party.spdOf(m), party.speOf(m));
-  for (int i = 0; i < MOVE_SLOTS; i++) c.moves[i] = m.moves[i];
+  bool any = false;
+  for (int i = 0; i < MOVE_SLOTS; i++) {
+    c.moves[i] = m.moves[i];
+    if (c.moves[i]) any = true;
+  }
+  if (!any) c.moves[0] = 1;  // TACKLE fallback
   c.shiny = m.shiny != 0;
   const char *nm = m.nick[0] ? m.nick : DEX_TBL[m.dex].name;
   snprintf(c.name, sizeof(c.name), "%s", nm);

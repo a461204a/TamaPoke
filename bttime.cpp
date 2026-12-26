@@ -716,14 +716,20 @@ void btTimeStop() {
   if (sTask) xTaskNotifyGive(sTask);
 }
 
-void btTimePoll() {
-  if (!sPendingApply) return;
+uint32_t btTimeTakeEpoch() {
+  if (!sPendingApply) return 0;
   uint32_t e = sPendingEpoch;
   sPendingApply = false;
-  if (!rtcEpochIsPlausible(e)) return;
+  if (!rtcEpochIsPlausible(e)) return 0;
+  ++sAppliedCount;
+  return e;
+}
+
+void btTimePoll() {
+  uint32_t e = btTimeTakeEpoch();
+  if (!e) return;
   rtcSetEpoch(e);
   pet.syncClock(e);
-  ++sAppliedCount;
   Serial.printf("BLE time applied epoch=%lu rtc=%lu\n", (unsigned long)e, (unsigned long)rtcEpoch());
 }
 

@@ -749,6 +749,7 @@ void Pet::relearnFromLevel() {
     if (sc > bestSc) { bestSc = sc; best = mv; }
   }
   if (best) moves[MOVE_SLOTS - 1] = best;
+  if (moveCount() == 0) moves[0] = 1;  // TACKLE fallback so 0-move species never soft-lock in battle
 }
 
 // Queues every level-up move unlocked since the last check. A free slot is

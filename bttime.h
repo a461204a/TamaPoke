@@ -13,6 +13,7 @@
 void btTimeStart(uint32_t advertiseMs, bool pairMode);
 void btTimeStop();
 void btTimePoll();  // apply a pending epoch on the Arduino loop task
+uint32_t btTimeTakeEpoch();  // take a pending plausible BLE epoch (0 if none)
 bool btTimeBusy();
 uint32_t btTimeAppliedCount();
 bool btTimeHasBond();  // a phone was paired before (BTPAIR); boot only advertises then  // increments only after an epoch is applied on the loop task
