@@ -198,6 +198,44 @@ int main() {
     ck(!lg.missed && a.hp < a.maxHp, "sleeping creature is no longer invulnerable underground");
   }
 
+  // Include both branches of every interruption. Waking or thawing should
+  // finish the locked-in move, while a lost turn leaves the user hittable.
+  {
+    uint32_t originalSeed = g_seed;
+    int tried = 0, interrupted = 0, errors = 0;
+    for (uint8_t mv = 1; mv < MOVE_COUNT; ++mv) {
+      if (MOVE_TBL[mv].effect != EF_CHARGE) continue;
+      for (auto status : { AIL_SLEEP, AIL_FREEZE, AIL_PARA, AIL_CONFUSE }) {
+        int stopped = 0, completed = 0;
+        for (int seed = 1; seed <= 256; ++seed) {
+          g_seed = seed;
+          Combatant a = slow, b = blast;
+          battleAct(a, b, mv, lg);
+          if (!lg.charged || a.charging != mv) ++errors;
+          if (status == AIL_CONFUSE) a.confuseTurns = 3;
+          else { a.ailment = status; a.ailTurns = 1 + seed % 2; }
+          battleAct(a, b, quick, lg);
+          if (a.charging) ++errors;
+          if (lg.skipped || lg.hurtSelf) {
+            ++stopped;
+            uint16_t hp = a.hp;
+            battleAct(b, a, quick, lg);
+            if (lg.missed || a.hp >= hp) ++errors;
+          } else {
+            ++completed;
+            if (lg.move != mv || lg.charged) ++errors;
+          }
+          ++tried;
+        }
+        if (!stopped || !completed) ++errors;
+        interrupted += stopped;
+      }
+    }
+    g_seed = originalSeed;
+    printf("     %d charge/status trials, %d interrupted, %d errors\n", tried, interrupted, errors);
+    ck(tried >= 3072 && !errors, "charge interruptions clear evasion and successful turns finish the original move");
+  }
+
   // --- a full fight terminates and someone wins
   Combatant A, B;
   mk(A, 6, 50); mk(B, 9, 50);

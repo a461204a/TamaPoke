@@ -46,7 +46,7 @@
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.11.3"
+#define FW_VERSION "3.11.4"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -3715,10 +3715,12 @@ static void btlApplyResult() {
   // The wire says "host"/"guest"; here we are always the guest, so their fields
   // are the foe's and ours are ours.
   uint32_t now = millis();
+  btlMsgCount = 0;
   if (r.guestIdx < btlSquadN && r.guestIdx != btlSquadAt) {
     btlSquad[btlSquadAt] = btlYou;
     btlSquadAt = r.guestIdx;
     btlYou = btlSquad[btlSquadAt];
+    btlSay(T(S_BTL_GO), dispCombatantName(btlYou));
     btlHpShown[0] = btlYou.hp;
     btlSyncSprite(0, btlYou);
     btlLungeUntil[0] = btlHitUntil[0] = btlFaintUntil[0] = 0;
@@ -3728,6 +3730,7 @@ static void btlApplyResult() {
     btlFoeSquad[btlFoeAt] = btlFoe;
     btlFoeAt = r.hostIdx;
     btlFoe = btlFoeSquad[btlFoeAt];
+    btlSay(T(S_BTL_SENDS), lan.peerName, dispCombatantName(btlFoe));
     btlHpShown[1] = btlFoe.hp;
     btlSyncSprite(1, btlFoe);
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
@@ -3744,7 +3747,6 @@ static void btlApplyResult() {
   if (btlFoe.fainted() && btlNextAliveFoeLink() >= 0) btlSwapWho = 1;
   else if (btlYou.fainted() && btlNextAlivePlayer() >= 0) btlSwapWho = 0;
 
-  btlMsgCount = 0;
   if (r.hostMove) btlSay(T(S_BTL_USED), dispCombatantName(btlFoe), moveName(r.hostMove));
   if (r.guestMove) btlSay(T(S_BTL_USED), dispCombatantName(btlYou), moveName(r.guestMove));
   if (r.guestDmg) { btlHitUntil[0] = now + BTL_HIT_MS; sfxPlay(SFX_HIT); }
@@ -3759,6 +3761,13 @@ static void btlApplyResult() {
   }
 }
 
+// Only four lines fit above the tap prompt. Keep the outcome visible
+// even when the final turn had two moves and two faint messages.
+static void btlSayOutcome() {
+  if (btlMsgCount > 3) btlMsgCount = 3;
+  btlSay("%s", btlWon ? T(S_BTL_WIN) : T(S_BTL_LOSE));
+}
+
 // Radio packets land on another task, so the guest picks them up here, once a
 // frame, rather than rendering from inside an interrupt.
 static void btlLinkPoll() {
@@ -3767,7 +3776,7 @@ static void btlLinkPoll() {
   // A peer that stopped answering. Ending the fight is the only honest thing to
   // do -- there is no result coming, and pretending otherwise is the hang this
   // whole layer exists to remove.
-  if (!lan.live() && !btlOver) {
+  if (!lan.live() && !btlOver && !lan.endPending) {
     btlOver = true;
     btlWon = false;
     audioMusic(MUS_NONE);
@@ -3789,13 +3798,17 @@ static void btlLinkPoll() {
     return;
   }
 
-  if (lan.resultNew) btlApplyResult();
-  if (lan.state == LINK_DONE && !btlOver) {
+  if (lan.resultNew) {
+    btlApplyResult();
+    if (btlOver) btlSayOutcome();  // late HP update after END
+  }
+  if ((lan.endPending || lan.state == LINK_DONE) && !btlOver) {
+    lan.endPending = false;
     btlOver = true;
     btlWon = lan.youWon;
     audioMusic(btlWon ? MUS_VICTORY : MUS_NONE);
     if (btlWon) sfxPlay(SFX_VICTORY);
-    btlSay("%s", btlWon ? T(S_BTL_WIN) : T(S_BTL_LOSE));
+    btlSayOutcome();
   }
 }
 
@@ -3836,13 +3849,25 @@ static void btlClearVolatile(Combatant &c) {
   c.recharge = false;
 }
 
+// Returns the move the guest should narrate. Switching spends the turn
+// without giving the incoming creature an action or a chance to wake up.
+static uint8_t btlTakeAction(Combatant &actor, Combatant &target, uint8_t move,
+                             uint32_t lungeUntil) {
+  if (!move || actor.fainted() || target.fainted()) return 0;
+  TurnLog lg;
+  battleAct(actor, target, move, lg);
+  btlNarrate(actor, target, lg);
+  if (lg.skipped || lg.hurtSelf) return 0;
+  if (lg.damage) btlLungeUntil[&actor == &btlYou ? 0 : 1] = lungeUntil;
+  return lg.move;
+}
+
 // One exchange: both sides act in speed order, then burn/poison chip.
 static void btlResolve(uint8_t yourMove) {
   TurnLog lg;
   // Against another device the opponent's move comes off the wire, never from
   // the AI -- and the host is the only side that runs this at all.
   uint8_t foeMove;
-  bool foeSwitched = false;
   uint32_t now = millis();
   if (btlLink) {
     // Off the wire, never from the AI. A switch is carried in the same message
@@ -3860,7 +3885,6 @@ static void btlResolve(uint8_t yourMove) {
         btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
         btlEnterUntil[1] = now + BTL_ENTER_MS;
         btlSay(T(S_BTL_SENDS), lan.peerName, dispCombatantName(btlFoe));
-        foeSwitched = true;
       }
       foeMove = 0;
     } else {
@@ -3870,25 +3894,14 @@ static void btlResolve(uint8_t yourMove) {
   } else {
     foeMove = aiChooseMove(btlFoe, btlYou, btlHard);
   }
-  (void)foeSwitched;
-
-  if (btlYou.charging) yourMove = btlYou.charging;
-  if (btlFoe.charging) foeMove = btlFoe.charging;
-  bool youFirst = battleMovesFirst(btlYou, yourMove, btlFoe, foeMove);
-  Combatant *a = youFirst ? &btlYou : &btlFoe;
-  Combatant *b = youFirst ? &btlFoe : &btlYou;
-  uint8_t ma = youFirst ? yourMove : foeMove;
-  uint8_t mb = youFirst ? foeMove : yourMove;
-
   uint16_t hp0You = btlYou.hp, hp0Foe = btlFoe.hp;
-  battleAct(*a, *b, ma, lg);
-  btlNarrate(*a, *b, lg);
-  if (lg.damage && !lg.hurtSelf) btlLungeUntil[a == &btlYou ? 0 : 1] = now + BTL_LUNGE_MS;
-  if (!b->fainted()) {
-    battleAct(*b, *a, mb, lg);
-    btlNarrate(*b, *a, lg);
-    if (lg.damage && !lg.hurtSelf)
-      btlLungeUntil[b == &btlYou ? 0 : 1] = now + BTL_LUNGE_MS + BTL_LUNGE_MS;
+  uint32_t first = now + BTL_LUNGE_MS, second = first + BTL_LUNGE_MS;
+  if (battleMovesFirst(btlYou, yourMove, btlFoe, foeMove)) {
+    yourMove = btlTakeAction(btlYou, btlFoe, yourMove, first);
+    foeMove = btlTakeAction(btlFoe, btlYou, foeMove, second);
+  } else {
+    foeMove = btlTakeAction(btlFoe, btlYou, foeMove, first);
+    yourMove = btlTakeAction(btlYou, btlFoe, yourMove, second);
   }
   // whoever actually lost health flinches, whichever side dealt it
   if (btlYou.hp < hp0You) btlHitUntil[0] = now + BTL_HIT_MS;
@@ -3952,9 +3965,8 @@ static void btlResolve(uint8_t yourMove) {
     // Tell the peer before anything else: if we stop here without sending, the
     // other device sits on a battle that will never take another turn.
     if (btlLink && btlLinkHost) lan.sendEnd(btlWon);
-    if (btlLink) { btlSay("%s", btlWon ? T(S_BTL_WIN) : T(S_BTL_LOSE)); return; }
     if (btlWon && btlTrainer >= 0) { btlWinUntil = millis() + 60000; return; }
-    btlSay("%s", btlWon ? T(S_BTL_WIN) : T(S_BTL_LOSE));
+    btlSayOutcome();
   }
 }
 
@@ -4371,6 +4383,10 @@ static void btlRun() {
 }
 
 void battleTap(int16_t x, int16_t y) {
+  // Radio polling precedes touch, but results reach the screen at render.
+  // Until then the player is still looking at the previous frame.
+  if (btlLink && !btlOver && (!lan.live() || lan.state == LINK_DONE ||
+      (!btlLinkHost && (lan.resultNew || lan.endPending)))) return;
   if (btlWinUntil) {          // dismiss the win screen and leave the fight
     btlWinUntil = 0;
     btlFreeSprites();

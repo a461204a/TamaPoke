@@ -135,6 +135,7 @@ void Link::begin(bool host, const char *myName) {
   resultN = 0;
   resultNew = false;
   youWon = false;
+  endPending = awaitingFinal = freshRematch = false;
   txN = 0;
   txLive = false;
   txAt = 0;
@@ -142,7 +143,7 @@ void Link::begin(bool host, const char *myName) {
   lastRx = 0;
   sawRx = false;
   armed = false;
-  endRetries = 0;
+  endRetries = rematchRetries = queuedAct = 0;
   peerName[0] = 0;
   memset(localName, 0, sizeof(localName));
   snprintf(localName, sizeof(localName), "%s", myName ? myName : "");
@@ -164,6 +165,13 @@ void Link::start() {
 
 void Link::sendAct(uint8_t act) {
   if (state != LINK_READY || !act) return;
+  // The previous KO may also carry turn zero. Hold this choice until the
+  // host signals readiness or the bounded rematch retries finish.
+  if (!isHost && rematchRetries) {
+    queuedAct = act;
+    state = LINK_WAITING;
+    return;
+  }
   uint8_t b[2] = { turn, act };
   if (!isHost) state = LINK_WAITING;
   put(*this, LM_ACT, b, 2, true);   // a synchronous reply can return us to READY
@@ -180,12 +188,19 @@ void Link::sendResult(const uint8_t *blob, uint8_t len) {
   pendingAct = 0;
 }
 
+// Keep the last RESULT in tx. END is a single byte we can reconstruct,
+// so every retry can restore both the verdict and the final health bars.
+static void sendEnding(Link &l) {
+  if (l.isHost && l.txLive && l.tx[0] == LM_RESULT) rawSend(l, l.tx, l.txN);
+  uint8_t hostWon = l.isHost ? l.youWon : !l.youWon;
+  put(l, LM_END, &hostWon, 1);
+}
+
 void Link::sendEnd(bool hostWon) {
-  uint8_t b = hostWon ? 1 : 0;
   youWon = isHost ? hostWon : !hostWon;
   state = LINK_DONE;
-  endRetries = 2;
-  put(*this, LM_END, &b, 1, true);
+  endRetries = 5;
+  sendEnding(*this);
 }
 
 void Link::sendBye() {
@@ -197,8 +212,11 @@ void Link::sendBye() {
 
 void Link::sendRematch() {
   if (state != LINK_DONE || !theirsN || !mineN) return;
-  put(*this, LM_REMATCH, nullptr, 0);
+  // A fast tap can beat the first scheduled retry of a lost END.
+  if (endRetries) sendEnding(*this);
   rearm();
+  rematchRetries = 5;
+  put(*this, LM_REMATCH, nullptr, 0);
 }
 
 // Same two squads, fresh fight. Nothing is re-exchanged: both sides already
@@ -206,14 +224,28 @@ void Link::sendRematch() {
 // lose a packet.
 void Link::rearm() {
   armed = false;  // time spent reading the result is not a peer timeout
-  endRetries = 0;
+  endRetries = rematchRetries = queuedAct = 0;
   turn = 0;
   pendingAct = 0;
-  resultN = 0;
-  resultNew = false;
-  youWon = false;
+  awaitingFinal = false;
+  freshRematch = true;
+  // The radio drains multiple packets before the next frame. Preserve a
+  // queued win and its HP snapshot until the guest has rendered them.
+  if (!endPending) {
+    resultN = 0;
+    resultNew = false;
+    youWon = false;
+  }
   txLive = false;
   state = LINK_READY;
+}
+
+static void releaseFirstAction(Link &l) {
+  if (!l.queuedAct || l.state != LINK_WAITING) return;
+  uint8_t act = l.queuedAct;
+  l.queuedAct = 0;
+  l.state = LINK_READY;
+  l.sendAct(act);
 }
 
 // Resend what we last said, and give up on a peer that has gone quiet. Called
@@ -221,13 +253,12 @@ void Link::rearm() {
 void Link::tick(uint32_t now) {
   if (!live()) return;
   if (state == LINK_DONE) {
-    // There is no next action to confirm delivery of the ending. Give a
-    // dropped END two more chances, then leave the radio quiet.
-    if (endRetries && txLive && now - txAt >= LINK_RESEND_MS) {
+    // Bound the final burst even when the other player has walked away.
+    if (endRetries && now - txAt >= LINK_RESEND_MS) {
       txAt = now;
       --endRetries;
-      if (!endRetries) txLive = false;
-      rawSend(*this, tx, txN);
+      sendEnding(*this);
+      if (!endRetries && state == LINK_DONE) txLive = false;
     }
     return;
   }
@@ -250,11 +281,17 @@ void Link::tick(uint32_t now) {
   uint32_t wait = LINK_RESEND_MS + ((uint32_t)(id + resendSeq * 37u) % LINK_JITTER_MS);
   // When neither player has acted yet, the usual retransmissions are
   // silent. Use the existing "nothing chosen" slot to show we are here.
-  bool idle = state == LINK_READY && !txLive;
+  bool idle = state == LINK_READY && !txLive && !rematchRetries;
   if (idle) wait += LINK_BATTLE_TIMEOUT_MS / 4;
   if (now - txAt < wait) return;
   txAt = now;
   resendSeq++;
+  if (rematchRetries) {
+    --rematchRetries;
+    put(*this, LM_REMATCH, nullptr, 0);
+    if (!rematchRetries) releaseFirstAction(*this);
+    return;
+  }
   if (state == LINK_HANDSHAKE) {
     sendHello(*this);
   } else if (state == LINK_SQUADS) {
@@ -274,7 +311,14 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
   if (n > LINK_MAX_PAYLOAD || (uint16_t)HDR + n > len) return;   // truncated
   const uint8_t *body = buf + HDR;
   if (!live()) return;
-  if (state == LINK_DONE && type != LM_REMATCH && type != LM_BYE) return;
+  // Before the guest chooses its first action, no new result or ending
+  // is possible. Late copies from the last battle must not advance turn 0.
+  if (freshRematch && state == LINK_READY && (type == LM_RESULT || type == LM_END)) return;
+  // Only the exact outstanding turn may arrive after END. Never reopen
+  // the action menu or accept a duplicate from a previous exchange.
+  bool finalResult = state == LINK_DONE && awaitingFinal && type == LM_RESULT &&
+                     n == 1 + sizeof(LinkResult) && body[0] == turn;
+  if (state == LINK_DONE && !finalResult && type != LM_REMATCH && type != LM_BYE) return;
   sawRx = true;    // proof of life. onPacket has no clock, so tick() stamps it
 
   switch (type) {
@@ -337,31 +381,48 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
       return;
     }
     case LM_ACT:
-      if (n < 2 || !body[1]) return;   // either peer can signal it is still choosing
+      if (n < 2) return;
+      if (!body[1]) {
+        if (!isHost && rematchRetries && body[0] == turn) {
+          rematchRetries = 0;
+          releaseFirstAction(*this);
+        }
+        return;
+      }
       if (state != LINK_READY || !isHost) return;
       // A resend of a turn already resolved is not a new choice. Without this
       // the retransmissions that make the link reliable would themselves
       // desync it -- every repeat would spend another turn.
       if (body[0] != turn) return;
+      freshRematch = false;
+      rematchRetries = 0;
       pendingAct = body[1];
       return;
     case LM_RESULT: {
-      if ((state != LINK_READY && state != LINK_WAITING) || isHost || n < 1) return;     // the host never receives results
+      if (isHost || queuedAct || n < 1) return;
+      if (!finalResult && state != LINK_READY && state != LINK_WAITING) return;
       uint8_t t = body[0];
+      if (freshRematch && t != turn) return; // old battle, not our first action
       // Absolute state, so a result from a LATER turn is still safe to apply:
       // we simply missed one, and skip its narration. An earlier one is a
       // duplicate and is dropped.
       if ((uint8_t)(t - turn) > 128) return;
+      freshRematch = false;
+      rematchRetries = 0;
       resultN = (uint8_t)(n - 1);
       if (resultN) memcpy(result, body + 1, resultN);
       resultNew = true;
       turn = (uint8_t)(t + 1);
       txLive = false;                  // our action got through
-      state = LINK_READY;              // and we may choose again
+      if (finalResult) awaitingFinal = false;
+      else state = LINK_READY;
       return;
     }
     case LM_END:
-      if (n < 1) return;
+      // The previous match's END may cross our request for another one.
+      if (n < 1 || rematchRetries) return;
+      awaitingFinal = state == LINK_WAITING;
+      endPending = !isHost;
       youWon = isHost ? (body[0] != 0) : (body[0] == 0);
       txLive = false;
       state = LINK_DONE;
@@ -371,8 +432,14 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
       state = LINK_LOST;
       return;
     case LM_REMATCH:
-      if (state != LINK_DONE || !theirsN || !mineN) return;
-      rearm();
+      if (!theirsN || !mineN) return;
+      if (state == LINK_DONE) rearm();
+      if (isHost && freshRematch && state == LINK_READY) {
+        // Use the normal idle signal. A repeated request is also a chance
+        // to replace a lost signal, never a reason to restart the turn.
+        uint8_t idle[2] = { turn, 0 };
+        put(*this, LM_ACT, idle, sizeof(idle));
+      }
       return;
     default:
       return;                          // unknown type: ignore, do not desync

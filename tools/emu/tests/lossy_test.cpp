@@ -123,6 +123,27 @@ int main(){
   ck(A.turn == B.turn, "and both sides agree which turn they are on");
   printf("      (%d frames, %d dropped, turn=%u)\n", seen, dropped, A.turn);
 
+  // Exercise two complete wraps of the one-byte sequence number while
+  // duplicating every frame. No old result may repeat or skip a turn.
+  {
+    dropEvery = 0; dupEvery = 1;
+    pair(true, false);
+    bool consistent = true;
+    for (int i = 0; i < 512; ++i) {
+      B.sendAct(LINK_ACT_MOVE(i % MOVE_SLOTS));
+      if (!A.hasPeerAct() || A.pendingAct != LINK_ACT_MOVE(i % MOVE_SLOTS)) consistent = false;
+      LinkResult result{};
+      result.guestHp = i + 1;
+      B.resultNew = false;
+      A.sendResult((const uint8_t *)&result, sizeof(result));
+      LinkResult actual{};
+      memcpy(&actual, B.result, sizeof(actual));
+      if (!B.resultNew || !B.ready() || actual.guestHp != i + 1 ||
+          A.turn != B.turn || A.turn != (uint8_t)(i + 1)) consistent = false;
+    }
+    ck(consistent, "512 turns with every frame duplicated stay synchronized across both wraps");
+  }
+
   // --- a duplicate action must not spend two turns --------------------------
   seen=dropped=0; dropEvery=0; dupEvery=1;    // EVERY frame arrives twice
   pair(true,false);
@@ -226,6 +247,133 @@ int main(){
     uint8_t again[] = {LM_REMATCH, 0};
     B.onPacket(again, sizeof(again));
     ck(B.state == LINK_WAITING, "a delayed rematch cannot reset a new battle");
+  }
+
+  // Losing the last RESULT used to leave full HP on the losing screen.
+  // There is no following turn to correct that snapshot.
+  {
+    pair(true, false);
+    B.sendAct(LINK_ACT_MOVE(0));
+    LinkResult final{};
+    final.hostHp = 27; final.guestHp = 0; final.flags = 4;
+    deaf = true;
+    A.sendResult((const uint8_t *)&final, sizeof(final));
+    deaf = false;
+    A.sendEnd(true);
+    run(1500);
+    LinkResult got{};
+    memcpy(&got, B.result, sizeof(got));
+    ck(B.state == LINK_DONE && !B.youWon && B.resultNew && B.turn == A.turn &&
+       got.hostHp == 27 && !got.guestHp, "a lost last result still delivers final HP with the ending");
+  }
+
+  // Starting a rematch before the first retry must not strand the other
+  // side in a battle that has already finished.
+  {
+    pair(true, false);
+    B.sendAct(LINK_ACT_MOVE(0));
+    LinkResult final{};
+    final.guestHp = 0; final.hostHp = 5;
+    A.sendResult((const uint8_t *)&final, sizeof(final));
+    deaf = true;
+    A.sendEnd(true);
+    deaf = false;
+    A.sendRematch();
+    run(2000);
+    ck(A.ready() && B.ready() && !A.turn && !B.turn,
+       "an immediate rematch recovers from one dropped ending");
+  }
+
+  {
+    pair(true, false);
+    B.sendAct(LINK_ACT_MOVE(0));
+    LinkResult final{};
+    final.hostHp = 12;
+    uint8_t delayed[3 + sizeof(final)] = {LM_RESULT, 1 + sizeof(final), B.turn};
+    memcpy(delayed + 3, &final, sizeof(final));
+    A.sendEnd(true);
+    B.onPacket(delayed, sizeof(delayed));
+    ck(B.state == LINK_DONE && B.resultNew && B.resultN == sizeof(final) && B.turn == 1,
+       "a reordered final result updates HP without reopening the battle");
+    B.resultNew = false;
+    B.onPacket(delayed, sizeof(delayed));
+    ck(!B.resultNew && B.state == LINK_DONE, "the final result is applied only once");
+  }
+
+  // Either player may ask first. Drop that first request and allow the
+  // host's outstanding END retries to cross it.
+  for (int hostStarts = 0; hostStarts <= 1; ++hostStarts) {
+    pair(true, false);
+    A.sendEnd(false);
+    deaf = true;
+    (hostStarts ? A : B).sendRematch();
+    deaf = false;
+    run(2500);
+    ck(A.ready() && B.ready() && !A.turn && !B.turn, hostStarts
+       ? "the host recovers a lost rematch request"
+       : "guest rematch retries survive a late END from the old battle");
+    B.sendAct(LINK_ACT_MOVE(0));
+    run(1500);
+    ck(A.hasPeerAct() && B.state == LINK_WAITING, "rematch retries cannot spend or erase the new turn");
+  }
+
+  {
+    pair(true, false);
+    A.sendEnd(true);
+    deaf = true;
+    B.sendRematch();
+    deaf = false;
+    B.sendAct(LINK_ACT_MOVE(1));
+    run(2000);
+    ck(A.hasPeerAct() && A.pendingAct == LINK_ACT_MOVE(1) && B.state == LINK_WAITING,
+       "an early first move is retried independently of a lost rematch");
+  }
+
+  // A short radio outage can swallow the last RESULT and several ENDs.
+  // Delivery has to resume with the snapshot as well as the verdict.
+  {
+    pair(true, false);
+    run(1000);
+    B.sendAct(LINK_ACT_MOVE(0));
+    LinkResult last{};
+    last.hostHp = 38; last.flags = 4;
+    deaf = true;
+    A.sendResult((const uint8_t *)&last, sizeof(last));
+    A.sendEnd(true);
+    run(1300);
+    deaf = false;
+    run(1500);
+    LinkResult got{};
+    memcpy(&got, B.result, sizeof(got));
+    ck(B.state == LINK_DONE && !B.youWon && B.resultNew && got.hostHp == 38 && got.guestHp == 0,
+       "a short outage at the KO still recovers the last result and the verdict");
+  }
+
+  // The decisive move and the first move after a rematch can both
+  // carry turn number zero. The host may still be retrying the old KO.
+  {
+    pair(true, false);
+    run(1000);
+    B.sendAct(LINK_ACT_MOVE(0));
+    LinkResult old{};
+    old.hostHp = 81; old.flags = 4;
+    A.sendResult((const uint8_t *)&old, sizeof(old));
+    A.sendEnd(true);
+    B.endPending = B.resultNew = false;  // the player has seen the KO
+    deaf = true;
+    B.sendRematch();
+    deaf = false;
+    B.sendAct(LINK_ACT_MOVE(2));
+    run(2200);
+    ck(A.pendingAct == LINK_ACT_MOVE(2) && B.state == LINK_WAITING &&
+       B.turn == 0 && !B.resultNew, "a retry of a one-turn KO cannot consume the first move of a rematch");
+    LinkResult next{};
+    next.hostHp = 58; next.guestHp = 61;
+    A.sendResult((const uint8_t *)&next, sizeof(next));
+    LinkResult actual{};
+    memcpy(&actual, B.result, sizeof(actual));
+    ck(B.resultNew && actual.hostHp == 58 && actual.guestHp == 61 && B.turn == 1,
+       "the first fresh result after a one-turn KO reaches the guest");
   }
 
   // --- rematch keeps the squads and resets the turn ------------------------
