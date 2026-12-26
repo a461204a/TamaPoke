@@ -46,7 +46,7 @@
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.11.1"
+#define FW_VERSION "3.11.2"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -343,6 +343,8 @@ static int eggRegionTap(int16_t x, int16_t y);
 static void drawBtlBack();
 static void btlLinkPoll();   // defined with the battle code, called from render()
 static void btlSwitchTo(uint8_t i);
+static int8_t btlNextAlivePlayer();
+static int8_t btlNextAliveFoeLink();
 static void btlResolve(uint8_t yourMove);
 // The peer's whole team, kept live. A trainer's replacements are built fresh
 // from TRAINERS[] because they only ever arrive once; a linked opponent can
@@ -1363,13 +1365,22 @@ void handleTouch() {
 
 void openClock();  // prototipo
 
+static void closeParty() {
+  if (partyPick) {
+    partyPick = false;
+    pet.endedKind = CER_NONE;
+  }
+  boxSel = boxSwapFrom = 0;
+  partyOpen = false;
+}
+
 void onSwipeV(int dir) {
   if (pet.awaitingStarter()) return;  // bloqueado durante la eleccion de inicial
   if (uiCurrentScreen() == SCR_DEXPICK || uiCurrentScreen() == SCR_GYMPICK)
     return;                 // on the chooser, vertical does nothing: pick a row
+  if (kbOpen || uiCurrentScreen() == SCR_LEARN) return;
   if (menuOpen) { menuOpen = false; return; }   // any swipe closes the menu
   if (battleOpen) return;   // no swiping out of a fight
-  if (pet.hasLearnOffer()) return;   // modal: answer the move offer first
   if (pickOpen) { pickOpen = false; return; }
   if (lanOpen) { lanLeave(); lanOpen = false; return; }
   if (gymOpen) {
@@ -1384,13 +1395,12 @@ void onSwipeV(int dir) {
   if (movePickOpen) { movePickOpen = false; return; }
   if (boxOpen) {
     if (boxDetail) { boxDetail = 0; releaseConfirm = false; return; }
-    boxOpen = false; boxSel = 0; releaseConfirm = false;
+    boxOpen = false; boxSel = boxSwapFrom = 0; releaseConfirm = false;
     return;
   }   // vertical backs out
   if (partyOpen) {
     if (partyDetail) { partyDetail = 0; releaseConfirm = false; return; }
-    if (partyPick) { partyPick = false; pet.endedKind = CER_NONE; }
-    partyOpen = false;
+    closeParty();
     return;
   }
   // Either minigame exits on a swipe. A swipe cannot be confused with a ball
@@ -1407,7 +1417,7 @@ void onSwipeV(int dir) {
     sfxPlay(SFX_TAP);
     return;
   }
-  if (kbOpen || pet.ceremony || choiceKind) return;
+  if (pet.ceremony || choiceKind) return;
   if (clockOpen) { clockOpen = false; return; }
   if (cardOpen) {
     if (dir < 0) cardOpen = false;  // arriba cierra la ficha
@@ -1673,17 +1683,14 @@ void partyTap(int16_t x, int16_t y) {
       x >= BOXBTN_X - BOXBTN_PAD && x <= BOXBTN_X + BOXBTN_W + BOXBTN_PAD) {
     boxOpen = true;                  // open the box, nothing picked yet
     boxPage = 0;
-    boxSwapFrom = 0;
+    boxSel = boxSwapFrom = 0;
     sfxPlay(SFX_TAP);
     return;
   }
   // exit button, and the top band, both always work
-  if ((y >= 372 && y <= 416 && x >= 133 && x <= 333) || y < 34) {
-    if (partyPick) {                 // declined the swap: the pet is let go
-      partyPick = false;
-      pet.endedKind = CER_NONE;
-    }
-    partyOpen = false;
+  if ((y >= PARTYCLOSE_Y && y <= PARTYCLOSE_Y + PARTYCLOSE_H &&
+       x >= PARTYCLOSE_X && x <= PARTYCLOSE_X + PARTYCLOSE_W) || y < 34) {
+    closeParty();
     sfxPlay(SFX_TAP);
     return;
   }
@@ -1730,9 +1737,9 @@ void onSwipe(int dir) {
   // screen by closing it is the bug this project shipped four times.
   if (rpickSwipe(dir)) return;
   if (pet.awaitingStarter()) return;  // bloqueado durante la eleccion de inicial
+  if (kbOpen || uiCurrentScreen() == SCR_LEARN) return;
   if (menuOpen) { menuOpen = false; return; }   // any swipe closes the menu
   if (battleOpen) return;   // no swiping out of a fight
-  if (pet.hasLearnOffer()) return;   // modal: answer the move offer first
   if (pickOpen) {   // horizontal pages the candidates, as everywhere else
     uint8_t pages = (pickCandidates() + PICK_PER_PAGE - 1) / PICK_PER_PAGE;
     if (!pages) pages = 1;
@@ -1769,20 +1776,19 @@ void onSwipe(int dir) {
     if (boxDetail) { boxDetail = 0; releaseConfirm = false; return; }
     uint8_t pages = BOX_SLOTS / BOX_PER_PAGE;
     int p = (int)boxPage + (dir > 0 ? -1 : 1);
-    if (p < 0 || p >= pages) { boxOpen = false; boxSel = 0; releaseConfirm = false; }
+    if (p < 0 || p >= pages) { boxOpen = false; boxSel = boxSwapFrom = 0; releaseConfirm = false; }
     else boxPage = (uint8_t)p;
     return;
   }
   if (partyOpen) {
     if (partyDetail) { partyDetail = 0; releaseConfirm = false; return; }
-    if (partyPick) { partyPick = false; pet.endedKind = CER_NONE; }
-    partyOpen = false;
+    closeParty();
     return;
   }
   if (gameOpen) { leaveGame(); return; }   // swipe out, keeping what you earned
   if (sackOpen) { leaveSack(); return; }
   if (spdOpen) { leaveSpeed(); return; }
-  if (kbOpen || clockOpen || choiceKind) return;
+  if (clockOpen || choiceKind) return;
   if (cardOpen) {  // dentro de la ficha: cambiar entre las 4 paginas
     int p = (int)cardPage + (dir > 0 ? -1 : 1);  // izquierda avanza
     cardPage = p < 0 ? 0 : (p > CARD_PAGES - 1 ? CARD_PAGES - 1 : p);
@@ -1868,6 +1874,11 @@ void onTap(int16_t x, int16_t y) {
     }
     return;
   }
+  // The trainer card stays open underneath its keyboard.
+  if (kbOpen) {
+    keyboardTap(x, y);
+    return;
+  }
   if (battleOpen) {
     battleTap(x, y);
     return;
@@ -1947,7 +1958,7 @@ void onTap(int16_t x, int16_t y) {
     gymOpen = false;
     return;
   }
-  if (pet.hasLearnOffer()) {
+  if (uiCurrentScreen() == SCR_LEARN) {
     for (int i = 0; i < MOVE_SLOTS; i++) {
       int ry = LEARN_ROW_Y(i);
       if (x < 70 || x > 396 || y < ry || y > ry + 50) continue;
@@ -2045,10 +2056,6 @@ void onTap(int16_t x, int16_t y) {
       return;
     }
     galleryTap(x, y);
-    return;
-  }
-  if (kbOpen) {
-    keyboardTap(x, y);
     return;
   }
   if (clockOpen) {
@@ -2338,18 +2345,19 @@ uint8_t uiCurrentScreen() {
   if (galleryOpen) return galleryPick ? SCR_DEXPICK : SCR_GALLERY;
   if (movePickOpen) return SCR_MOVEPICK;
   if (partyOpen) return boxOpen ? SCR_BOX : SCR_PARTY;
+  // Match render() when a queued move and another screen coexist.
+  if (gameOpen || sackOpen || spdOpen) return SCR_GAME;
+  if (trainOpen) return SCR_TRAIN;
   if (kbOpen) return SCR_KEYBOARD;
-  if (cardOpen) return SCR_CARD;
-  if (playerOpen) return SCR_PLAYER;
   if (clockOpen) return SCR_CLOCK;
   if (btlWinUntil) return SCR_WIN;
   if (battleOpen) return SCR_BATTLE;
   if (pickOpen) return SCR_PICK;
   if (lanOpen) return SCR_LAN;
   if (gymOpen) return gymPick ? SCR_GYMPICK : SCR_GYM;
+  if (playerOpen) return SCR_PLAYER;
   if (pet.hasLearnOffer()) return SCR_LEARN;
-  if (gameOpen || sackOpen || spdOpen) return SCR_GAME;
-  if (trainOpen) return SCR_TRAIN;
+  if (cardOpen) return SCR_CARD;
   if (menuOpen) return SCR_MENU;
   return SCR_MAIN;
 }
@@ -3715,7 +3723,8 @@ static void btlApplyResult() {
     btlLungeUntil[0] = btlHitUntil[0] = btlFaintUntil[0] = 0;
     btlEnterUntil[0] = now + BTL_ENTER_MS;
   }
-  if (r.hostIdx != btlFoeAt && r.hostIdx < lan.theirsN) {
+  if (r.hostIdx != btlFoeAt && r.hostIdx < btlFoeSquadN) {
+    btlFoeSquad[btlFoeAt] = btlFoe;
     btlFoeAt = r.hostIdx;
     linkMonTo(btlFoe, lan.theirs[btlFoeAt]);
     btlHpShown[1] = btlFoe.maxHp;
@@ -3727,6 +3736,12 @@ static void btlApplyResult() {
   btlFoe.hp = r.hostHp > btlFoe.maxHp ? btlFoe.maxHp : r.hostHp;
   btlYou.ailment = r.guestAil;
   btlFoe.ailment = r.hostAil;
+
+  // The host automatically brings on the first surviving member. Mirror
+  // that choice after the faint narration, before asking for a move slot.
+  btlSwapWho = -1;
+  if (btlFoe.fainted() && btlNextAliveFoeLink() >= 0) btlSwapWho = 1;
+  else if (btlYou.fainted() && btlNextAlivePlayer() >= 0) btlSwapWho = 0;
 
   btlMsgCount = 0;
   if (r.hostMove) btlSay(T(S_BTL_USED), dispCombatantName(btlFoe), moveName(r.hostMove));
@@ -3855,6 +3870,8 @@ static void btlResolve(uint8_t yourMove) {
   }
   (void)foeSwitched;
 
+  if (btlYou.charging) yourMove = btlYou.charging;
+  if (btlFoe.charging) foeMove = btlFoe.charging;
   bool youFirst = battleMovesFirst(btlYou, yourMove, btlFoe, foeMove);
   Combatant *a = youFirst ? &btlYou : &btlFoe;
   Combatant *b = youFirst ? &btlFoe : &btlYou;
@@ -3874,13 +3891,14 @@ static void btlResolve(uint8_t yourMove) {
   // whoever actually lost health flinches, whichever side dealt it
   if (btlYou.hp < hp0You) btlHitUntil[0] = now + BTL_HIT_MS;
   if (btlFoe.hp < hp0Foe) btlHitUntil[1] = now + BTL_HIT_MS;
-  if (btlLink && btlLinkHost) btlShipResult(yourMove, foeMove, hp0You, hp0Foe);
   if (!btlYou.fainted() && !btlFoe.fainted()) {
     battleEndTurn(btlYou, lg);
     if (lg.damage) btlNarrate(btlYou, btlYou, lg);
     battleEndTurn(btlFoe, lg);
     if (lg.damage) btlNarrate(btlFoe, btlFoe, lg);
   }
+  // Publish once, after poison and burn, including any resulting faint.
+  if (btlLink && btlLinkHost) btlShipResult(yourMove, foeMove, hp0You, hp0Foe);
   // Sync live combatant state back into the squad arrays before checking
   // whether any surviving teammates remain (in ANY slot, not only higher indices).
   if (btlYou.fainted() || btlFoe.fainted()) {
@@ -4372,6 +4390,8 @@ void battleTap(int16_t x, int16_t y) {
     if (btlSwapWho >= 0) btlDoSwap();   // the replacement arrives on this beat
     return;
   }
+  // The waiting panel covers the action grid, including the RUN button.
+  if (btlLink && (btlLinkHost ? btlMyAct != 0 : lan.state == LINK_WAITING)) return;
   if (btlMenu == 0) {
     if (x >= BTL_GRID_X - BTL_HIT_PAD && x <= BTL_GRID_X + 328 + BTL_HIT_PAD &&
         y >= BTL_HIT_Y0(0) && y <= BTL_HIT_Y1(0)) {
@@ -4976,7 +4996,6 @@ static void lanOffer(bool host) {
   // on whether the radio comes up -- doing it the other way round meant a
   // failed radio skipped the squad entirely and left nothing to inspect.
   lan.begin(host, pet.trainerName);
-  snprintf(lan.peerName, sizeof(lan.peerName), "%s", pet.trainerName);
   buildSquad(0, TRAINER_TEAM_MAX, squadMask);
   for (uint8_t i = 0; i < btlSquadN; i++) {
     LinkMon m;
@@ -5854,6 +5873,8 @@ void renderKeyboard() {
 }
 
 void keyboardTap(int16_t x, int16_t y) {
+  // Integer division rounds a negative partial cell toward zero.
+  if (x < KB_X || y < KB_Y) return;
   int col = (x - KB_X) / KB_W, row = (y - KB_Y) / KB_H;
   if (col < 0 || col >= KB_COLS || row < 0 || row >= 5) return;
   int i = row * KB_COLS + col;
@@ -5986,6 +6007,7 @@ void galleryTap(int16_t x, int16_t y) {
     galleryPmd.unload();
     return;
   }
+  if (x < GAL_X || y < GAL_Y) return;
   int c = (x - GAL_X) / GAL_CELL, r = (y - GAL_Y) / GAL_CELL;
   if (c < 0 || c > 3 || r < 0 || r > 3) return;
   int16_t dex = GAL_LO + galleryPage * GAL_PER_PAGE + r * 4 + c;

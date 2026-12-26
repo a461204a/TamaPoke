@@ -58,6 +58,9 @@ int main(){
   ck(!strcmp(B.theirs[1].name,"SHELL"), "names survive the wire");
   ck(A.isHost && !B.isHost, "the roles stay as they were offered");
 
+  ck(!strcmp(A.peerName, "GUEST") && !strcmp(B.peerName, "HOST"),
+     "each side receives the other trainer's name, including the responder");
+
   // a creature restored from the wire must fight identically
   Combatant back; linkMonTo(back, B.theirs[0]);
   ck(back.dex==6 && back.level==50 && back.hp==back.maxHp,
@@ -71,6 +74,12 @@ int main(){
   ck(LINK_ACT_SLOT(A.pendingAct)==0 && !LINK_ACT_IS_SWITCH(A.pendingAct),
      "move slot 0 survives -- it is not confused with silence");
   ck(B.state==LINK_WAITING, "and the guest waits rather than resolving");
+
+  // A late copy of a pairing packet can arrive after the first action.
+  uint8_t delayed[3 + sizeof(LinkMon)] = {LM_SQUAD, 1 + sizeof(LinkMon), 0};
+  memcpy(delayed + 3, &A.mine[0], sizeof(LinkMon));
+  B.onPacket(delayed, sizeof(delayed));
+  ck(B.state == LINK_WAITING && B.txLive, "a late squad cannot cancel a pending action");
 
   A.pendingAct = 0;
   B.state = LINK_READY;
@@ -117,6 +126,17 @@ int main(){
   A.sendEnd(true);
   ck(A.state==LINK_DONE && B.state==LINK_DONE, "both see the end");
   ck(A.youWon && !B.youWon, "and agree on who won");
+
+  B.onPacket(delayed, sizeof(delayed));
+  ck(B.state == LINK_DONE, "a delayed squad cannot reopen a finished battle");
+  B.state = LINK_DONE;
+  uint8_t lateResult[] = {LM_RESULT, 2, B.turn, 1};
+  B.onPacket(lateResult, sizeof(lateResult));
+  ck(B.state == LINK_DONE, "a delayed result cannot undo an ending");
+  B.state = LINK_DONE;
+  B.sendBye();
+  B.onPacket(delayed, sizeof(delayed));
+  ck(!B.live(), "leaving stays final even with queued squad data");
 
   // --- roles: two hosts, or two guests, must resolve to exactly one host
   {

@@ -75,11 +75,13 @@ public:
     kv[k] = std::vector<uint8_t>(v, v + strlen(v) + 1);
   }
   size_t getString(const char *k, char *out, size_t n) {
+    // The stored size already includes the terminator. ESP32 Preferences
+    // copies the entire string on an exact fit and nothing on overflow.
+    if (!k || !out || !n) return 0;
     auto it = kv.find(k);
-    if (it == kv.end()) { if (n) out[0] = 0; return 0; }
-    size_t c = it->second.size() < n ? it->second.size() : n - 1;
-    memcpy(out, it->second.data(), c);
-    out[c ? c - 1 : 0] = 0;
-    return c;
+    if (it == kv.end() || it->second.empty() || it->second.size() > n ||
+        it->second.back() != 0) return 0;
+    memcpy(out, it->second.data(), it->second.size());
+    return it->second.size();
   }
 };

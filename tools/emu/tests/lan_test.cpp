@@ -124,6 +124,28 @@ int main(){
   ck(btlMyAct == 0 && !lan.pendingAct,
      "and the turn goes as soon as the rival's action lands");
 
+  // A tap on the wait panel cannot silently change the submitted move.
+  btlMsgCount = 0; btlMenu = 0;
+  btlMyAct = LINK_ACT_MOVE(0);
+  battleTap(149, 296);
+  ck(!btlMenu && btlMyAct == LINK_ACT_MOVE(0), "the wait panel consumes taps");
+  btlMyAct = 0;
+
+  // The guest must see the post-poison totals, even with two status moves.
+  startLinkBattle();
+  btlYou.moves[0] = btlFoe.moves[0] = 0;
+  for (uint8_t mv = 1; mv < MOVE_COUNT; ++mv)
+    if (MOVE_TBL[mv].effect == EF_STAGE) { btlYou.moves[0] = btlFoe.moves[0] = mv; break; }
+  btlFoe.ailment = AIL_POISON;
+  lan.pendingAct = LINK_ACT_MOVE(0);
+  btlMenu = 1;
+  battleTap(149, 296);
+  LinkResult sentTurn{};
+  memcpy(&sentTurn, lastPkt + 3, sizeof(sentTurn));
+  ck(lastPkt[0] == LM_RESULT && btlFoe.hp < btlFoe.maxHp &&
+     sentTurn.guestHp == btlFoe.hp && sentTurn.guestDmg == btlFoe.maxHp - btlFoe.hp,
+     "guest receives HP after poison damage");
+
   // --- a peer that goes quiet ends the fight rather than hanging on it
   btlOver = false; btlMsgCount = 0;
   lan.state = LINK_LOST;
@@ -154,6 +176,14 @@ int main(){
   memcpy(lan.result,&r,sizeof(r)); lan.resultNew=true;
   render();
   ck(btlFoeAt==1 && btlFoe.dex==65, "the rival's next creature comes off the wire");
+
+  // The host will replace a fainted guest with the first surviving slot.
+  r.guestHp = 0; r.guestIdx = 0;
+  memcpy(lan.result, &r, sizeof(r)); lan.resultNew = true;
+  render();
+  battleTap(233, 296);
+  ck(btlSquadAt == 1 && !btlYou.fainted() && btlSquad[0].fainted(),
+     "the guest sees its forced replacement before choosing another move");
 
   // --- and the guest never decides the ending
   lan.youWon = true; lan.state = LINK_DONE;

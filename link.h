@@ -116,6 +116,7 @@ struct Link {
   uint16_t buildTheirs = 0;
   uint16_t id = 0;             // breaks the tie when both sides offer to host
   uint16_t peerId = 0;
+  char localName[LINK_NAME_LEN] = "";
   char peerName[LINK_NAME_LEN] = "";
 
   LinkMon mine[TRAINER_TEAM_MAX];
@@ -139,6 +140,7 @@ struct Link {
   uint8_t tx[2 + LINK_MAX_PAYLOAD];
   uint8_t txN = 0;
   bool txLive = false;
+  uint8_t endRetries = 0;
   uint32_t txAt = 0;
   uint32_t lastRx = 0;
   uint8_t resendSeq = 0;       // varies the resend interval, see LINK_JITTER_MS

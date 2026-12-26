@@ -129,6 +129,66 @@ int main() {
   uint8_t slam = findMove("BODY SLAM");
   ck(battleDamage(norm, gh, slam, false, 255) == 0, "NORMAL does nothing to a GHOST");
 
+  // A move's preview, the AI and battleAct must agree on type immunity.
+  {
+    int errors = 0, checks = 0;
+    for (int16_t dex = 1; dex <= DEX_COUNT; ++dex) {
+      Combatant target;
+      mk(target, dex, 50);
+      for (uint8_t mv = 1; mv < MOVE_COUNT; ++mv) {
+        const MoveEntry &m = MOVE_TBL[mv];
+        if (m.cat == MC_STATUS) continue;
+        bool immune = typeEffVsDex(m.type, dex) == 0;
+        if ((battleDamage(norm, target, mv, false, 255) == 0) != immune) ++errors;
+        ++checks;
+      }
+    }
+    printf("      checked %d type matchups, %d mismatches\n", checks, errors);
+    ck(!errors, "fixed damage respects immunities across the entire dex");
+    Combatant a = norm;
+    a.moves[0] = findMove("SEISMIC TOSS"); a.moves[1] = surf;
+    a.moves[2] = a.moves[3] = 0;
+    gh.hp = 1;
+    ck(aiChooseMove(a, gh, true) == surf, "hard AI does not try to finish a Ghost with Seismic Toss");
+  }
+  {
+    Combatant a, b; mk(a, 68, 50); mk(b, 68, 50);
+    uint16_t neutral = battleDamage(a, b, chop, true, 255);
+    a.stage[SI_ATK] = -2; b.stage[SI_DEF] = 2;
+    ck(battleDamage(a, b, chop, true, 255) == neutral, "critical hits ignore unfavourable stages");
+    a.stage[SI_ATK] = 2; b.stage[SI_DEF] = -2;
+    ck(battleDamage(a, b, chop, true, 255) > 3 * neutral, "critical hits keep favourable stages");
+    a.stage[SI_ATK] = b.stage[SI_DEF] = 0;
+    a.ailment = AIL_BURN;
+    ck(battleDamage(a, b, chop, true, 255) < neutral, "a critical hit does not remove burn");
+  }
+  {
+    Combatant a = venu, b = blast;
+    a.hp = 10; b.hp = 2;
+    battleAct(a, b, findMove("MEGA DRAIN"), lg);
+    ck(b.fainted() && lg.damage == 2 && a.hp == 11, "drain heals only from HP actually removed");
+    b.hp = 1; a.hp = 10;
+    battleAct(a, b, findMove("DOUBLE-EDGE"), lg);
+    ck(b.fainted() && lg.damage == 1 && a.hp == 9, "overkill cannot create extra recoil");
+    b.hp = 1; b.ailment = AIL_POISON;
+    battleEndTurn(b, lg);
+    ck(b.fainted() && lg.damage == 1, "chip damage is capped by remaining HP");
+  }
+  {
+    Combatant a = slow, b = fast;
+    uint8_t dig = findMove("DIG");
+    battleAct(a, b, dig, lg);
+    ck(lg.charged && !battleMovesFirst(a, quick, b, flame),
+       "a charged attack cannot borrow priority from Quick Attack");
+    battleAct(b, a, quick, lg);
+    ck(lg.missed && a.hp == a.maxHp, "a charging Dig evades the incoming attack");
+    battleAct(a, b, quick, lg);
+    ck(lg.move == dig && !a.charging, "Dig resolves instead of the second choice");
+    battleAct(a, b, findMove("SOLAR BEAM"), lg);
+    battleAct(b, a, quick, lg);
+    ck(a.hp < a.maxHp, "Solar Beam leaves its user exposed while charging");
+  }
+
   // --- a full fight terminates and someone wins
   Combatant A, B;
   mk(A, 6, 50); mk(B, 9, 50);

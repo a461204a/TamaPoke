@@ -164,6 +164,19 @@ int main(){
     (void)missed;
   }
 
+  // Reading the move list is not a lost peer. Simulate a long pause both
+  // before and after one player commits to a move.
+  {
+    dropEvery = dupEvery = 0;
+    pair(true, false);
+    run(3 * LINK_BATTLE_TIMEOUT_MS);
+    ck(A.ready() && B.ready() && !A.hasPeerAct(), "two live devices can take their time choosing");
+    B.sendAct(LINK_ACT_MOVE(0));
+    run(2 * LINK_BATTLE_TIMEOUT_MS);
+    ck(A.hasPeerAct() && B.state == LINK_WAITING && A.turn == 0 && B.turn == 0,
+       "a slow host can choose without the guest losing the link");
+  }
+
   // --- silence ends as LOST, never as a hang -------------------------------
   {
     seen=dropped=0; dropEvery=0; dupEvery=0; deaf=true;
@@ -192,6 +205,27 @@ int main(){
     A.sendBye();
     ck(B.state==LINK_LOST, "a goodbye drops the peer at once");
     ck(A.state==LINK_LOST, "and the sender too");
+  }
+
+  {
+    pair(true, false);
+    run(1000);
+    deaf = true;
+    A.sendEnd(false);
+    deaf = false;
+    ck(A.state == LINK_DONE && B.state != LINK_DONE, "the first ending was really lost");
+    run(2000);
+    ck(B.state == LINK_DONE && B.youWon, "a lost ending reaches the guest on retry");
+    int after = seen;
+    run(10000);
+    ck(seen == after, "ending retries stop rather than broadcasting forever");
+    A.sendRematch();
+    run(1000);
+    ck(A.ready() && B.ready(), "rematch refreshes both timeout clocks");
+    B.sendAct(1);
+    uint8_t again[] = {LM_REMATCH, 0};
+    B.onPacket(again, sizeof(again));
+    ck(B.state == LINK_WAITING, "a delayed rematch cannot reset a new battle");
   }
 
   // --- rematch keeps the squads and resets the turn ------------------------

@@ -3,7 +3,7 @@
 [![網頁一鍵安裝](https://img.shields.io/badge/網頁安裝-Chrome%20%2F%20Edge-FF6B00?logo=googlechrome&logoColor=white)](https://a461204a.github.io/TamaPoke/web/)
 [![MakerWorld 3D 外殼](https://img.shields.io/badge/MakerWorld-3D%20列印外殼-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/zh/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
 ![開發板](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![韌體版本](https://img.shields.io/badge/firmware-v3.11.1-8A2BE2)
+![韌體版本](https://img.shields.io/badge/firmware-v3.11.2-8A2BE2)
 ![授權](https://img.shields.io/badge/code-MIT%20%2F%20CC%20BY--NC--SA-blue)
 ![介面語言](https://img.shields.io/badge/languages-7%20(含繁體中文)-FFCB05)
 [![Stars](https://img.shields.io/github/stars/a461204a/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/a461204a/TamaPoke/stargazers)
@@ -52,6 +52,8 @@
 | <img src="docs/screens/btlmenu.png" width="240"> | <img src="docs/screens/pick.png" width="240"> | <img src="docs/screens/win.png" width="240"> |
 
 採用真實屬性相剋表（第六世代起，含妖精屬性）、異常狀態與本系加成（STAB）的回合制招式對戰，並即時透過內建 Game Boy 合成器播放經典對戰音樂。
+
+固定傷害招式仍受屬性免疫限制。擊中要害時會忽略攻擊方不利的能力階級和防守方有利的能力階級，灼傷仍會降低物理攻擊。吸血和反作用力依實際扣除的 HP 計算。
 
 ### 地區道館與連線對戰
 
@@ -110,7 +112,7 @@
 | 快樂（JOY） | −1 | 飽食 < 30 額外 **−2**；衛生 < 30 額外 **−2** |
 
 - 飽食 > 40 時每分鐘約有 **15%** 機率便便，便便會讓衛生急速下降。
-- **照顧失誤（Care slip-up）**：任一數值掉到 **≤ 10** 即計一次失誤（60 分鐘冷卻避免重複計算）。每次失誤會讓**進化延後 1 等**並降低親密度。
+- **照顧失誤（Care slip-up）**：任一數值掉到 **≤ 10** 即計一次失誤。兩次失誤至少間隔 **60 分鐘**，睡眠和離線時間也會計入冷卻，期間不會新增失誤。每次失誤會讓**進化延後 1 等**並降低親密度。
 
 ### 互動指令
 - 🍎 **樹果**（3 種口味）：飽食 +25。每隻寶可夢有**隱藏最愛口味** → 吃對了飽食 +35、快樂 +10、顯示愛心、增加親密度並記錄在圖鑑／資料頁。

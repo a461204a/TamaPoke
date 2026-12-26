@@ -99,7 +99,7 @@ static void sendHello(Link &l) {
   uint16_t tag = linkBuildTag();
   b[HB_BUILD] = (uint8_t)(tag & 0xFF);
   b[HB_BUILD + 1] = (uint8_t)(tag >> 8);
-  memcpy(b + HB_NAME, l.peerName, LINK_NAME_LEN);
+  memcpy(b + HB_NAME, l.localName, LINK_NAME_LEN);
   put(l, LM_HELLO, b, HB_LEN);
 }
 
@@ -142,8 +142,10 @@ void Link::begin(bool host, const char *myName) {
   lastRx = 0;
   sawRx = false;
   armed = false;
+  endRetries = 0;
   peerName[0] = 0;
-  (void)myName;
+  memset(localName, 0, sizeof(localName));
+  snprintf(localName, sizeof(localName), "%s", myName ? myName : "");
 }
 
 void Link::addMon(const LinkMon &m) {
@@ -163,8 +165,8 @@ void Link::start() {
 void Link::sendAct(uint8_t act) {
   if (state != LINK_READY || !act) return;
   uint8_t b[2] = { turn, act };
-  put(*this, LM_ACT, b, 2, true);   // kept: the host may never have heard it
   if (!isHost) state = LINK_WAITING;
+  put(*this, LM_ACT, b, 2, true);   // a synchronous reply can return us to READY
 }
 
 void Link::sendResult(const uint8_t *blob, uint8_t len) {
@@ -180,9 +182,10 @@ void Link::sendResult(const uint8_t *blob, uint8_t len) {
 
 void Link::sendEnd(bool hostWon) {
   uint8_t b = hostWon ? 1 : 0;
-  put(*this, LM_END, &b, 1, true);
   youWon = isHost ? hostWon : !hostWon;
   state = LINK_DONE;
+  endRetries = 2;
+  put(*this, LM_END, &b, 1, true);
 }
 
 void Link::sendBye() {
@@ -193,7 +196,7 @@ void Link::sendBye() {
 }
 
 void Link::sendRematch() {
-  if (!theirsN || !mineN) return;
+  if (state != LINK_DONE || !theirsN || !mineN) return;
   put(*this, LM_REMATCH, nullptr, 0);
   rearm();
 }
@@ -202,6 +205,8 @@ void Link::sendRematch() {
 // hold each other's teams, and re-sending them would only be another chance to
 // lose a packet.
 void Link::rearm() {
+  armed = false;  // time spent reading the result is not a peer timeout
+  endRetries = 0;
   turn = 0;
   pendingAct = 0;
   resultN = 0;
@@ -214,7 +219,18 @@ void Link::rearm() {
 // Resend what we last said, and give up on a peer that has gone quiet. Called
 // once a frame; `now` is passed in so a test can drive time directly.
 void Link::tick(uint32_t now) {
-  if (!live() || state == LINK_DONE) return;
+  if (!live()) return;
+  if (state == LINK_DONE) {
+    // There is no next action to confirm delivery of the ending. Give a
+    // dropped END two more chances, then leave the radio quiet.
+    if (endRetries && txLive && now - txAt >= LINK_RESEND_MS) {
+      txAt = now;
+      --endRetries;
+      if (!endRetries) txLive = false;
+      rawSend(*this, tx, txN);
+    }
+    return;
+  }
   if (!armed) { armed = true; lastRx = now; txAt = now; }
   if (sawRx) { sawRx = false; lastRx = now; }
 
@@ -232,6 +248,10 @@ void Link::tick(uint32_t now) {
   // Derived from our id, so the two sides never settle into the same rhythm as
   // each other or as whatever is stepping on the channel.
   uint32_t wait = LINK_RESEND_MS + ((uint32_t)(id + resendSeq * 37u) % LINK_JITTER_MS);
+  // When neither player has acted yet, the usual retransmissions are
+  // silent. Use the existing "nothing chosen" slot to show we are here.
+  bool idle = state == LINK_READY && !txLive;
+  if (idle) wait += LINK_BATTLE_TIMEOUT_MS / 4;
   if (now - txAt < wait) return;
   txAt = now;
   resendSeq++;
@@ -242,6 +262,9 @@ void Link::tick(uint32_t now) {
     sendSquad(*this, resendSeq);
   } else if (txLive) {
     rawSend(*this, tx, txN);
+  } else if (idle) {
+    uint8_t b[2] = { turn, 0 };
+    put(*this, LM_ACT, b, sizeof(b));
   }
 }
 
@@ -250,12 +273,19 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
   uint8_t type = buf[0], n = buf[1];
   if (n > LINK_MAX_PAYLOAD || (uint16_t)HDR + n > len) return;   // truncated
   const uint8_t *body = buf + HDR;
-  if (state == LINK_REFUSED) return;   // an incompatible peer stays refused
+  if (!live()) return;
+  if (state == LINK_DONE && type != LM_REMATCH && type != LM_BYE) return;
   sawRx = true;    // proof of life. onPacket has no clock, so tick() stamps it
 
   switch (type) {
     case LM_HELLO: {
       if (n < HB_LEN) return;
+      // The other side can still be missing a squad slot. Help it finish
+      // pairing without re-negotiating the roles or replacing the names.
+      if (state == LINK_READY || state == LINK_WAITING) {
+        sendSquad(*this, resendSeq++);
+        return;
+      }
       protoTheirs = body[HB_PROTO];
       // A version mismatch is REFUSED, loudly. A silent desync mid-battle is
       // far worse than not connecting: both sides would render different fights.
@@ -280,15 +310,6 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
         isHost = (id > peerId);
       }
 
-      // Already met -- but they are still saying hello, which means they are
-      // still missing part of our squad. Only the side that is behind resends,
-      // and a side that has finished stops listening for it, so without this
-      // one lost SQUAD packet deadlocks the pair permanently. Answer with the
-      // squad and NOT another hello, or the two would volley forever.
-      if (state == LINK_READY || state == LINK_WAITING || state == LINK_DONE) {
-        sendSquad(*this, resendSeq++);
-        return;
-      }
       bool answer = (state == LINK_LISTENING);   // they spoke first
       state = LINK_SQUADS;                       // before sending, see start()
       if (answer) sendHello(*this);
@@ -296,6 +317,7 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
       return;
     }
     case LM_SQUAD: {
+      if (state == LINK_READY || state == LINK_WAITING) return;
       if (n < 1 + sizeof(LinkMon)) return;
       uint8_t idx = body[0];
       if (idx >= TRAINER_TEAM_MAX) return;
@@ -315,16 +337,16 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
       return;
     }
     case LM_ACT:
-      if (!isHost || n < 2) return;    // only the host acts on an action
+      if (n < 2 || !body[1]) return;   // either peer can signal it is still choosing
+      if (state != LINK_READY || !isHost) return;
       // A resend of a turn already resolved is not a new choice. Without this
       // the retransmissions that make the link reliable would themselves
       // desync it -- every repeat would spend another turn.
       if (body[0] != turn) return;
-      if (!body[1]) return;            // 0 is not an action, it means silence
       pendingAct = body[1];
       return;
     case LM_RESULT: {
-      if (isHost || n < 1) return;     // the host never receives results
+      if ((state != LINK_READY && state != LINK_WAITING) || isHost || n < 1) return;     // the host never receives results
       uint8_t t = body[0];
       // Absolute state, so a result from a LATER turn is still safe to apply:
       // we simply missed one, and skip its narration. An earlier one is a
@@ -349,7 +371,7 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
       state = LINK_LOST;
       return;
     case LM_REMATCH:
-      if (!theirsN || !mineN) return;
+      if (state != LINK_DONE || !theirsN || !mineN) return;
       rearm();
       return;
     default:
