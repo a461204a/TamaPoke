@@ -46,7 +46,7 @@
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.11.2"
+#define FW_VERSION "3.11.3"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -3719,6 +3719,7 @@ static void btlApplyResult() {
     btlSquad[btlSquadAt] = btlYou;
     btlSquadAt = r.guestIdx;
     btlYou = btlSquad[btlSquadAt];
+    btlHpShown[0] = btlYou.hp;
     btlSyncSprite(0, btlYou);
     btlLungeUntil[0] = btlHitUntil[0] = btlFaintUntil[0] = 0;
     btlEnterUntil[0] = now + BTL_ENTER_MS;
@@ -3726,8 +3727,8 @@ static void btlApplyResult() {
   if (r.hostIdx != btlFoeAt && r.hostIdx < btlFoeSquadN) {
     btlFoeSquad[btlFoeAt] = btlFoe;
     btlFoeAt = r.hostIdx;
-    linkMonTo(btlFoe, lan.theirs[btlFoeAt]);
-    btlHpShown[1] = btlFoe.maxHp;
+    btlFoe = btlFoeSquad[btlFoeAt];
+    btlHpShown[1] = btlFoe.hp;
     btlSyncSprite(1, btlFoe);
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = now + BTL_ENTER_MS;
@@ -3832,6 +3833,7 @@ static void btlClearVolatile(Combatant &c) {
   for (int i = 0; i < SI_COUNT; i++) c.stage[i] = 0;
   c.confuseTurns = 0;
   c.charging = 0;
+  c.recharge = false;
 }
 
 // One exchange: both sides act in speed order, then burn/poison chip.

@@ -185,19 +185,21 @@ int main() {
      "double-KO ends with both sides fielding live pokemon (no 0-HP zombie)");
   battleOpen = false;
 
-  // 7. Switching out resets stat debuffs, confusion, and charging
+  // 7. Switching out resets stat debuffs, confusion, charging, and recharge
   startTrainerBattle(0, false);
   btlYou.stage[SI_ATK] = -6;
   btlYou.confuseTurns = 4;
   btlYou.charging = 29;
+  btlYou.recharge = true;
   btlMenu = 2;
   battleTap(317, 284); // switch to slot 1 (2x3 row 0 col 1)
   if (btlMsgCount) battleTap(233, 296);
   btlMenu = 2;
   battleTap(149, 284); // switch back to slot 0
   if (btlMsgCount) battleTap(233, 296);
-  ck(btlSquadAt == 0 && btlYou.stage[SI_ATK] == 0 && btlYou.confuseTurns == 0 && btlYou.charging == 0,
-     "switching out clears stat stages, confusion, and charge state");
+  ck(btlSquadAt == 0 && btlYou.stage[SI_ATK] == 0 && btlYou.confuseTurns == 0 &&
+     btlYou.charging == 0 && !btlYou.recharge,
+     "switching out clears stat stages, confusion, charge, and recharge state");
   battleOpen = false;
 
   // 8. Species with empty/late learnsets (Ditto #132, Unown #201, Cosmog #789) get Tackle fallback
