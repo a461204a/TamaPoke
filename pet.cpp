@@ -89,6 +89,8 @@ void Pet::newEgg() {
   mistakeCooldown = 0;
   sleeping = false;
   frozen = false;
+  learnQCount = 0;
+  lastLearnLevel = 0;
   save();
 }
 
@@ -259,9 +261,14 @@ void Pet::reviveFrom(const PartyMon &m) {
   shiny = m.shiny != 0;
   ivAtk = m.ivAtk; ivDef = m.ivDef; ivSpe = m.ivSpe; ivHp = m.ivHp;
   trAtk = m.trAtk; trDef = m.trDef; trSpe = m.trSpe;
-  for (int i = 0; i < MOVE_SLOTS; i++) moves[i] = m.moves[i];
+  bool anyMove = false;
+  for (int i = 0; i < MOVE_SLOTS; i++) {
+    moves[i] = m.moves[i];
+    if (moves[i]) anyMove = true;
+  }
   // its banked level expressed as an age, so level() needs no special case
   ageMinutes = (uint32_t)(m.level ? m.level - 1 : 0) * MINUTES_PER_LEVEL;
+  if (!anyMove) relearnFromLevel();
   lastLearnLevel = level();     // do not replay every gate it already passed
   learnQCount = 0;
   medals = m.medals;

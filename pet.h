@@ -280,7 +280,7 @@ public:
   uint8_t learnQueue[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
   uint8_t learnQCount = 0;
   void checkLearnGates();
-  bool hasLearnOffer() const { return learnQCount > 0; }
+  bool hasLearnOffer() const { return !isEgg() && learnQCount > 0; }
   uint8_t learnOffer() const { return learnQCount ? learnQueue[0] : 0; }
   void acceptLearn(uint8_t slot);   // put the pending move into slot 0..3
   void declineLearn();

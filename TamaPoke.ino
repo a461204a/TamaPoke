@@ -1381,6 +1381,7 @@ void onSwipeV(int dir) {
     return;                 // on the chooser, vertical does nothing: pick a row
   if (menuOpen) { menuOpen = false; return; }   // any swipe closes the menu
   if (battleOpen) return;   // no swiping out of a fight
+  if (pet.hasLearnOffer()) return;   // modal: answer the move offer first
   if (pickOpen) { pickOpen = false; return; }
   if (lanOpen) { lanLeave(); lanOpen = false; return; }
   if (gymOpen) {
@@ -1393,9 +1394,13 @@ void onSwipeV(int dir) {
   if (playerOpen) { playerOpen = false; return; }
   if (trainOpen) { trainOpen = false; return; }
   if (movePickOpen) { movePickOpen = false; return; }
-  if (boxOpen) { boxOpen = false; boxSel = 0; return; }   // vertical backs out
+  if (boxOpen) {
+    if (boxDetail) { boxDetail = 0; releaseConfirm = false; return; }
+    boxOpen = false; boxSel = 0; releaseConfirm = false;
+    return;
+  }   // vertical backs out
   if (partyOpen) {
-    if (partyDetail) { partyDetail = 0; return; }
+    if (partyDetail) { partyDetail = 0; releaseConfirm = false; return; }
     if (partyPick) { partyPick = false; pet.endedKind = CER_NONE; }
     partyOpen = false;
     return;
@@ -1414,7 +1419,7 @@ void onSwipeV(int dir) {
     sfxPlay(SFX_TAP);
     return;
   }
-  if (kbOpen || pet.ceremony) return;
+  if (kbOpen || pet.ceremony || choiceKind) return;
   if (clockOpen) { clockOpen = false; return; }
   if (cardOpen) {
     if (dir < 0) cardOpen = false;  // arriba cierra la ficha
@@ -1424,8 +1429,8 @@ void onSwipeV(int dir) {
   // gesture on purpose -- the menu's SETTINGS row already opens it, and the
   // player card is the thing you reach for far more often.
   if (dir > 0) {
-    if (!confirmUntil && !feedMenuUntil) playerOpen = true;
-  } else if (!pet.isEgg() && !confirmUntil && !feedMenuUntil) {
+    if (!confirmUntil && !feedMenuUntil && !choiceKind) playerOpen = true;
+  } else if (!pet.isEgg() && !confirmUntil && !feedMenuUntil && !choiceKind) {
     cardOpen = true;                // deslizar arriba: ficha
     cardPage = 0;
   }
@@ -1739,6 +1744,7 @@ void onSwipe(int dir) {
   if (pet.awaitingStarter()) return;  // bloqueado durante la eleccion de inicial
   if (menuOpen) { menuOpen = false; return; }   // any swipe closes the menu
   if (battleOpen) return;   // no swiping out of a fight
+  if (pet.hasLearnOffer()) return;   // modal: answer the move offer first
   if (pickOpen) {   // horizontal pages the candidates, as everywhere else
     uint8_t pages = (pickCandidates() + PICK_PER_PAGE - 1) / PICK_PER_PAGE;
     if (!pages) pages = 1;
@@ -1747,6 +1753,7 @@ void onSwipe(int dir) {
     else pickPage = (uint8_t)p;
     return;
   }
+  if (lanOpen) { lanLeave(); lanOpen = false; return; }
   if (gymOpen) {   // horizontal pages the ladder; vertical backs out
     uint8_t pages = (TRAINER_COUNT + GYM_ROWS - 1) / GYM_ROWS;
     int p = (int)gymPage + (dir > 0 ? -1 : 1);
@@ -1771,21 +1778,23 @@ void onSwipe(int dir) {
     return;
   }
   if (boxOpen) {   // horizontal pages the box, as every other paged screen
+    if (boxDetail) { boxDetail = 0; releaseConfirm = false; return; }
     uint8_t pages = BOX_SLOTS / BOX_PER_PAGE;
     int p = (int)boxPage + (dir > 0 ? -1 : 1);
-    if (p < 0 || p >= pages) { boxOpen = false; boxSel = 0; }
+    if (p < 0 || p >= pages) { boxOpen = false; boxSel = 0; releaseConfirm = false; }
     else boxPage = (uint8_t)p;
     return;
   }
   if (partyOpen) {
-    if (partyDetail) { partyDetail = 0; return; }
+    if (partyDetail) { partyDetail = 0; releaseConfirm = false; return; }
     if (partyPick) { partyPick = false; pet.endedKind = CER_NONE; }
     partyOpen = false;
     return;
   }
   if (gameOpen) { leaveGame(); return; }   // swipe out, keeping what you earned
+  if (sackOpen) { leaveSack(); return; }
   if (spdOpen) { leaveSpeed(); return; }
-  if (kbOpen || clockOpen) return;
+  if (kbOpen || clockOpen || choiceKind) return;
   if (cardOpen) {  // dentro de la ficha: cambiar entre las 4 paginas
     int p = (int)cardPage + (dir > 0 ? -1 : 1);  // izquierda avanza
     cardPage = p < 0 ? 0 : (p > CARD_PAGES - 1 ? CARD_PAGES - 1 : p);
@@ -1795,7 +1804,7 @@ void onSwipe(int dir) {
     // Swipe LEFT is the gym ladder, RIGHT is the party. The Pokedex lost this
     // gesture: it has a menu row, and gestures are worth more spent on screens
     // without one.
-    if (!pet.ceremony && !confirmUntil) {
+    if (!pet.ceremony && !confirmUntil && !choiceKind) {
       if (dir < 0) { gymOpen = true; gymPick = true; gymPage = 0; rpickPage = 0; }
       else partyOpen = true;
     }
@@ -2985,14 +2994,29 @@ void drawCardStat(int y, const char *label, uint16_t val, uint16_t maxBar,
 // El usuario pone su hora LOCAL a ojo; el firmware la usa tal cual, asi que
 // no hay que gestionar zona horaria. Preserva el dia (no rompe racha/edad).
 
+static bool clockDirty = false;
+
+static uint32_t clockEditBase() {
+  if (pet.lastSeenEpoch) return pet.lastSeenEpoch;
+  if (gClockLiveAnchor >= REAL_EPOCH_FLOOR) return gClockLiveAnchor;
+  return rtcEpoch();
+}
+
 void openClock() {
-  uint32_t e = pet.lastSeenEpoch ? pet.lastSeenEpoch : rtcEpoch();
-  clockEditFields(e, clockH, clockM);
+  clockDirty = false;
+  clockEditFields(clockEditBase(), clockH, clockM);
   clockOpen = true;
 }
 
 void applyClock() {
-  uint32_t base = pet.lastSeenEpoch ? pet.lastSeenEpoch : rtcEpoch();
+  // If the board booted without battery power and NTP has not synced yet,
+  // pressing OK after only changing volume/brightness/language must NOT write
+  // a placeholder date into NVS or cancel the pending NTP catch-up anchor.
+  if (!clockDirty && gRtcSeeded) {
+    clockOpen = false;
+    return;
+  }
+  uint32_t base = clockEditBase();
   uint32_t e = clockEditEpoch(base, clockH, clockM);
   rtcSetEpoch(e);
   pet.setClock(e);
@@ -3126,10 +3150,10 @@ void renderClock() {
 
 void clockTap(int16_t x, int16_t y) {
   if (y >= 190 && y <= 248) {  // fila de botones +/-
-    if (x >= 104 && x < 162) clockH = (clockH + 23) % 24;
-    else if (x >= 170 && x < 228) clockH = (clockH + 1) % 24;
-    else if (x >= 252 && x < 310) clockM = (clockM + 59) % 60;
-    else if (x >= 318 && x < 376) clockM = (clockM + 1) % 60;
+    if (x >= 104 && x < 162) { clockH = (clockH + 23) % 24; clockDirty = true; }
+    else if (x >= 170 && x < 228) { clockH = (clockH + 1) % 24; clockDirty = true; }
+    else if (x >= 252 && x < 310) { clockM = (clockM + 59) % 60; clockDirty = true; }
+    else if (x >= 318 && x < 376) { clockM = (clockM + 1) % 60; clockDirty = true; }
     return;
   }
   if (y >= LANG_PILL_Y && y <= LANG_PILL_Y + LANG_PILL_H) {
@@ -4469,7 +4493,7 @@ static void renderPlayerBadges() {
       gfx->drawCircle(bx, by, 22, 0xFEA0);
       gfx->drawCircle(bx, by, 21, 0xFDE0);
     }
-    if (!got) {
+    if (!got && !hard) {
       gfx->drawCircle(bx, by, 20, UI_TRACK);
       continue;
     }
