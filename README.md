@@ -3,7 +3,7 @@
 [![網頁一鍵安裝](https://img.shields.io/badge/網頁安裝-Chrome%20%2F%20Edge-FF6B00?logo=googlechrome&logoColor=white)](https://a461204a.github.io/TamaPoke/web/)
 [![MakerWorld 3D 外殼](https://img.shields.io/badge/MakerWorld-3D%20列印外殼-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/zh/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
 ![開發板](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![韌體版本](https://img.shields.io/badge/firmware-v3.11.4-8A2BE2)
+![韌體版本](https://img.shields.io/badge/firmware-v3.11.5-8A2BE2)
 ![授權](https://img.shields.io/badge/code-MIT%20%2F%20CC%20BY--NC--SA-blue)
 ![介面語言](https://img.shields.io/badge/languages-7%20(含繁體中文)-FFCB05)
 [![Stars](https://img.shields.io/github/stars/a461204a/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/a461204a/TamaPoke/stargazers)
@@ -63,6 +63,8 @@
 
 關都、城都、豐緣、神奧、合眾、卡洛斯、阿羅拉 **7 大地區**各有 8 位道館館主／隊長、四天王與冠軍（共 91 位訓練家），皆支援**簡單**與**困難**兩種難度。前幾個世代的隊伍皆以 `pret` 反組譯資料（`pokecrystal`、`pokeemerald`、`pokeplatinum`）核對無誤，可透過 `tools/verify_rosters.py` 重新驗證。
 
+- **徽章進度**會依地區、難度分開保存。地區列表同時顯示簡單與困難的徽章數，深色底代表目前選擇。點進道館後，點上方難度即可切換，重新開機也會記住選擇。
+- 取得徽章時會寫入兩份紀錄並讀回確認。若出現「徽章未登錄！請不要關機」，請先保持供電，回主畫面餵食或進行其他會存檔的操作，讓裝置重試。兩份紀錄都在開發板上，無法取代外部備份。
 - **神奧**以《白金》為基準（梅麗莎為第三道館，等級曲線 14/22/26/32/37/41/44/50 較平滑）；**豐緣**同樣以《綠寶石》為基準。
 - **合眾**以《黑2／白2》為基準（沒有依版本或御三家變動的館主）。
 

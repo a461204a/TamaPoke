@@ -46,7 +46,7 @@
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.11.4"
+#define FW_VERSION "3.11.5"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -764,6 +764,7 @@ void setup() {
 
   party.begin();
   pet.begin();
+  gymHard = pet.preferredGymHard();
   sdBegin();
   thumbs.load();
 
@@ -1892,7 +1893,7 @@ void onTap(int16_t x, int16_t y) {
     // the avatar is the only other live target; everything else backs out
     if (playerPage == 0 && playerBadgeRegion == 0 && x > CX - 44 && x < CX + 44 && y >= 64 && y <= 164) {
       pet.avatar = (uint8_t)((pet.avatar + 1) % AVATAR_COUNT);
-      pet.flushSave();
+      pet.saveNow();
       sfxPlay(SFX_TAP);
       return;
     }
@@ -1930,6 +1931,7 @@ void onTap(int16_t x, int16_t y) {
   if (gymOpen) {
     if (y >= GYMDIF_Y && y <= GYMDIF_Y + GYMDIF_H) {   // the difficulty pill
       gymHard = !gymHard;
+      pet.rememberGymHard(gymHard);
       sfxPlay(SFX_TAP);
       return;
     }
@@ -2029,7 +2031,7 @@ void onTap(int16_t x, int16_t y) {
       for (int s = 0; s < MOVE_SLOTS; s++)
         if (tgt[s] == all[idx] && s != movePickSlot) tgt[s] = tgt[movePickSlot];
       tgt[movePickSlot] = all[idx];
-      if (movePickParty) party.save(); else pet.flushSave();
+      if (movePickParty) party.save(); else pet.saveNow();
       movePickOpen = false;
       return;
     }
@@ -4118,12 +4120,13 @@ void renderWin() {
       uiSetCursor(CX - uiWHalf(n), by - 11);
       uiPrint(n);
     }
-    if (btlNewBadge) {
-      uiSetColor(UI_BAR_OK);
-      uiSetSize(2);
-      uiSetCursor(CX - uiWHalf(T(S_BTL_NEWBADGE)), 286);
-      uiPrint(T(S_BTL_NEWBADGE));
-    }
+  }
+  if (!pet.badgesSaved() || (btlNewBadge && btlTrainer < TRAINER_GYMS)) {
+    const char *message = T(pet.badgesSaved() ? S_BTL_NEWBADGE : S_BADGE_UNSAVED);
+    uiSetColor(pet.badgesSaved() ? UI_BAR_OK : UI_BAR_BAD);
+    uiSetSize(2);
+    uiSetCursor(CX - uiWHalf(message), 286);
+    uiPrint(message);
   }
   snprintf(l, sizeof(l), T(S_BADGES_FMT), pet.gymBadgeCountIn(btlRegion, btlHard));
   uiSetColor(UI_INK);
@@ -5302,8 +5305,24 @@ static void renderRegionPick(uint8_t mode) {
     const char *nm = regionNameLoc(i);
     uiSetColor(open ? UI_INK : UI_TRACK);
     uiSetSize(3);
-    uiSetCursor(RPICK_X + 18, y + 12);
+    uiSetCursor(RPICK_X + 18, y + (forGyms ? 19 : 12));
     uiPrint(nm);
+    if (forGyms) {
+      // Both ladders are visible even if a legacy save opens on the other one.
+      uiSetSize(2);
+      for (int d = 0; d < 2; ++d) {
+        char progress[32];
+        snprintf(progress, sizeof(progress), "%s %u/%u", T(d ? S_HARD : S_EASY),
+                 (unsigned)pet.gymBadgeCountIn(i, d), (unsigned)TRAINER_GYMS);
+        int w = uiW(progress), x = RPICK_X + RPICK_W - 18 - w;
+        int ty = y + 10 + d * 26;
+        if (d == gymHard) gfx->fillRoundRect(x - 6, ty - 4, w + 12, 24, 6, UI_INK);
+        uiSetColor(d == gymHard ? UI_WHITE : UI_INK);
+        uiSetCursor(x, ty);
+        uiPrint(progress);
+      }
+      continue;
+    }
     // At first boot there is no subtitle: naming the starter here would give
     // away the next screen, and the counts the other two modes show would all
     // read zero on a new save anyway.
@@ -5311,8 +5330,6 @@ static void renderRegionPick(uint8_t mode) {
     sub[0] = 0;
     if (!open)
       snprintf(sub, sizeof(sub), "%s", T(S_NEED_PACK));
-    else if (mode == RPICK_FOR_GYMS)
-      snprintf(sub, sizeof(sub), T(S_BADGES_FMT), pet.gymBadgeCountIn(i, gymHard));
     else if (mode == RPICK_FOR_DEX)
       snprintf(sub, sizeof(sub), "%u/%u",
                pet.registeredCountIn(REGIONS[i].lo, REGIONS[i].hi),

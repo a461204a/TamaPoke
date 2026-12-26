@@ -36,6 +36,8 @@ int main(){
   pet.rename("SCORCH");
   pet.avatar = 6;        // past the old four, so a stale & 3 mask would break it
   pet.badges = 0x00BF; pet.badgesHard = 0x000A;
+  pet.badgesX[0] = 0x000F; pet.badgesHardX[1] = 1;
+  pet.rememberGymHard(true);
   pet.streak = 12; pet.bestStreak = 19; pet.totalMedals = 41;
   pet.gameHi = 33; pet.strHi = 21; pet.spdHi = 9;
   pet.bond = 77; pet.careMistakes = 2; pet.weight = 55;
@@ -119,6 +121,8 @@ int main(){
   ck(!strcmp(p2.nick,"SCORCH"), "so does the nickname");
   ck(p2.avatar==6, "and the avatar, including one past the original four");
   ck(p2.badges==0x00BF && p2.badgesHard==0x000A, "both badge ladders");
+  ck(p2.badgesX[0] == 0x000F && p2.badgesHardX[1] == 1 && p2.preferredGymHard(),
+     "other regions and the selected difficulty survive export/import");
   ck(p2.streak==12 && p2.bestStreak==19 && p2.totalMedals==41, "streak and medals");
   ck(p2.gameHi==33 && p2.strHi==21 && p2.spdHi==9, "every minigame record");
   ck(p2.bond==77 && p2.careMistakes==2 && p2.weight==55, "bond, mistakes, weight");

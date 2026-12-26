@@ -9,6 +9,8 @@
 
 typedef std::map<std::string, std::vector<uint8_t>> NvsStore;
 inline NvsStore &nvs() { static NvsStore s; return s; }
+// Optional fault injection for scalar and blob reads/writes in persistence tests.
+inline bool (*nvsFail)(const char *key, bool writing) = nullptr;
 void nvsLoad(const char *path);
 void nvsSave(const char *path);
 
@@ -22,11 +24,13 @@ public:
   bool isKey(const char *k) { return kv.count(k) != 0; }
 
   template <typename T> void putT(const char *k, T v) {
+    if (nvsFail && nvsFail(k, true)) return;
     std::vector<uint8_t> b(sizeof(T));
     memcpy(b.data(), &v, sizeof(T));
     kv[k] = b;
   }
   template <typename T> T getT(const char *k, T d) {
+    if (nvsFail && nvsFail(k, false)) return d;
     auto it = kv.find(k);
     if (it == kv.end() || it->second.size() != sizeof(T)) return d;
     T v; memcpy(&v, it->second.data(), sizeof(T)); return v;
@@ -44,6 +48,7 @@ public:
   void putUShort(const char *k, uint16_t v) { putT(k, v); }
   uint16_t getUShort(const char *k, uint16_t d = 0) { return getT(k, d); }
   void putBytes(const char *k, const void *p, size_t n) {
+    if (nvsFail && nvsFail(k, true)) return;
     const uint8_t *b = (const uint8_t *)p;
     kv[k] = std::vector<uint8_t>(b, b + n);
   }
@@ -65,6 +70,7 @@ public:
   // the badge arrays and eggByRegion at their zero initialiser on a real board,
   // while every test on this stub happily read a sane prefix and passed.
   size_t getBytes(const char *k, void *p, size_t n) {
+    if (nvsFail && nvsFail(k, false)) return 0;
     auto it = kv.find(k);
     if (it == kv.end()) return 0;
     if (it->second.size() > n) return 0;      // hardware copies nothing here

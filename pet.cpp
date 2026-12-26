@@ -27,36 +27,124 @@
 //
 // The emulator's Preferences stub used to truncate rather than refuse, so no
 // test could see any of this -- see tools/emu/Preferences.h.
-static void loadBlob(Preferences &p, const char *key, void *dst, size_t n) {
+static bool loadBlob(Preferences &p, const char *key, void *dst, size_t n) {
   size_t have = p.getBytesLength(key);
-  if (!have) return;                       // absent: keep the initialiser
-  if (have <= n) { p.getBytes(key, dst, n); return; }
+  if (!have) return !p.isKey(key);  // absent is fine, an unreadable key is not
+  if (have <= n) return p.getBytes(key, dst, n) == have;
   uint8_t *tmp = (uint8_t *)malloc(have);
-  if (!tmp) return;                        // rather no read than a half one
-  if (p.getBytes(key, tmp, have) == have) memcpy(dst, tmp, n);
+  if (!tmp) return false;
+  bool ok = p.getBytes(key, tmp, have) == have;
+  if (ok) memcpy(dst, tmp, n);
   free(tmp);
+  return ok;
+}
+
+// Keep the original four keys for existing firmware and backups. The second
+// copy is one NVS blob, so a cut between writes can leave two different but
+// complete generations. Regions are paired with their own check words.
+struct BadgeCopy {
+  struct Entry { uint16_t mask, inverse; } entries[GYM_REGIONS][2];
+};
+
+static bool readBadgeKeys(Preferences &p, uint16_t masks[2][GYM_REGIONS]) {
+  // Preferences returns the supplied default on failure. Use two different
+  // defaults so zero wins and even a full 16-bit mask are unambiguous.
+  bool ok = true;
+  for (int d = 0; d < 2; ++d) {
+    const char *key = d ? "badh" : "badg";
+    if (!p.isKey(key)) continue;
+    uint16_t m = p.getUShort(key, 0);
+    if (m != p.getUShort(key, UINT16_MAX)) ok = false;
+    else masks[d][0] = m;
+  }
+  const size_t bytes = (GYM_REGIONS - 1) * sizeof(uint16_t);
+  if (!loadBlob(p, "badgX", masks[0] + 1, bytes)) ok = false;
+  if (!loadBlob(p, "badhX", masks[1] + 1, bytes)) ok = false;
+  return ok;
+}
+
+void Pet::syncBadges(bool boot) {
+  uint16_t masks[2][GYM_REGIONS] = {};
+  if (!boot) {
+    for (int d = 0; d < 2; ++d)
+      for (int r = 0; r < GYM_REGIONS; ++r) masks[d][r] = badgeMask(r, d);
+    if (badgeStoreOk && !memcmp(storedBadges, masks, sizeof(masks))) return;
+  }
+
+  // A cut can leave either copy newer. An unreadable key may contain that
+  // newest win: retry it and never repair over a read error.
+  uint16_t keys[2][GYM_REGIONS] = {};
+  bool keysRead = readBadgeKeys(prefs, keys) || readBadgeKeys(prefs, keys);
+  BadgeCopy copy = {};
+  bool absent = !prefs.isKey("badgeCopy");
+  bool haveCopy = !absent && prefs.getBytesLength("badgeCopy") == sizeof(copy) &&
+                  (prefs.getBytes("badgeCopy", &copy, sizeof(copy)) == sizeof(copy) ||
+                   prefs.getBytes("badgeCopy", &copy, sizeof(copy)) == sizeof(copy));
+  bool primary = keysRead, backup = haveCopy, any = false;
+  for (int r = 0; r < GYM_REGIONS; ++r) {
+    for (int d = 0; d < 2; ++d) {
+      auto &entry = copy.entries[r][d];
+      bool valid = haveCopy && entry.mask == (uint16_t)~entry.inverse;
+      // Wins only accumulate within one save. WIPE and IMPORT clear the
+      // whole namespace before starting another save.
+      uint16_t m = masks[d][r] | keys[d][r] | (valid ? entry.mask : 0);
+      if (m != keys[d][r]) primary = false;
+      if (!valid || m != entry.mask) backup = false;
+      masks[d][r] = m;
+      entry = {m, (uint16_t)~m};
+      if (m) any = true;
+    }
+  }
+  badges = masks[0][0];
+  badgesHard = masks[1][0];
+  memcpy(badgesX, masks[0] + 1, sizeof(badgesX));
+  memcpy(badgesHardX, masks[1] + 1, sizeof(badgesHardX));
+  if (boot) memset(storedBadges, 0, sizeof(storedBadges));
+  if (!any) {
+    badgeStoreOk = keysRead && (absent || haveCopy);
+    return;
+  }
+  // A failed write must not turn into a successful-looking award. Verify the
+  // contents, retry once, and retry degraded storage on the next normal save.
+  for (int attempt = 0; attempt < 2 && !(primary && backup); ++attempt) {
+    if (!primary && keysRead) {
+      prefs.putUShort("badg", badges);
+      prefs.putUShort("badh", badgesHard);
+      prefs.putBytes("badgX", badgesX, sizeof(badgesX));
+      prefs.putBytes("badhX", badgesHardX, sizeof(badgesHardX));
+      uint16_t check[2][GYM_REGIONS] = {};
+      primary = readBadgeKeys(prefs, check) && !memcmp(check, masks, sizeof(masks));
+    }
+    if (!backup && (absent || haveCopy)) {
+      prefs.putBytes("badgeCopy", &copy, sizeof(copy));
+      BadgeCopy check;
+      backup = prefs.getBytes("badgeCopy", &check, sizeof(check)) == sizeof(check) &&
+               !memcmp(&check, &copy, sizeof(copy));
+    }
+  }
+  badgeStoreOk = primary || backup;
+  if (primary && backup) memcpy(storedBadges, masks, sizeof(masks));
+  else Serial.printf("Badge save: primary=%d backup=%d\n", primary, backup);
 }
 
 void Pet::begin() {
-  prefs.begin("tamapoke", false);
-  opened = true;
+  if (!opened) opened = prefs.begin("tamapoke", false);
+  if (opened) syncBadges(true);
   // Zeroed BEFORE the branch below, not inside load(): getBytes() leaves its
   // destination untouched when the key is missing, and the fresh-install path
   // returns without ever calling load(). Without this a begin() after a factory
   // reset keeps the old Pokedex alive in RAM -- the firmware reboots on WIPE so
   // it never showed there, but anything calling begin() twice would see it, and
   // Party::begin() already guards the same way for the same reason.
-  memset(badgesX, 0, sizeof(badgesX));
-  memset(badgesHardX, 0, sizeof(badgesHardX));
   memset(dexReg, 0, sizeof(dexReg));
   memset(dexShinyReg, 0, sizeof(dexShinyReg));
   for (int i = 0; i < REGION_COUNT; i++) eggByRegion[i] = 0;
-  if (!prefs.getBool("init", false)) {
-    prefs.putBool("init", true);
-    newEgg();
-  } else {
-    load();
-  }
+  // An interrupted first save can leave a creature but no startup flag.
+  // Never initialize over it. A real wipe removes all three keys.
+  bool initialized = prefs.getBool("init", false);
+  if (initialized || prefs.isKey("dexn") || prefs.isKey("spec")) load();
+  else newEgg();
+  if (opened && !initialized) prefs.putBool("init", true);
   lastTick = millis();
 }
 
@@ -1277,6 +1365,7 @@ void Pet::save() {
   // NVS namespace with the real creature, so letting it write means it
   // OVERWRITES the player's pet. See the note on `opened` in pet.h.
   if (!opened) return;
+  syncBadges(false);
   ticksSinceSave = 0;
   pendingSave = false;
   prefs.putUChar("full", fullness);
@@ -1301,14 +1390,10 @@ void Pet::save() {
   prefs.putBytes("mvq", offers, sizeof(offers));
   prefs.putUChar("avtr", avatar);
   prefs.putUChar("reg", region);
-  prefs.putBytes("badgX", badgesX, sizeof(badgesX));
-  prefs.putBytes("badhX", badgesHardX, sizeof(badgesHardX));
   prefs.putBytes("eggR", eggByRegion, sizeof(eggByRegion));
   prefs.putString("tnam", trainerName);
   prefs.putBool("froz", frozen);
   prefs.putUChar("frphase", frozenPhase);
-  prefs.putUShort("badg", badges);
-  prefs.putUShort("badh", badgesHard);
   prefs.putBool("bk", berryKnown);
   prefs.putBool("shy", shiny);
   prefs.putBool("eshy", eggShiny);
@@ -1426,10 +1511,6 @@ void Pet::load() {
   frozen = prefs.getBool("froz", false);
   frozenPhase = prefs.getUChar("frphase", 0) % 6;
   avatar = prefs.getUChar("avtr", 0);
-  // Absent on a Kanto-only save, which leaves both arrays zeroed -- exactly
-  // "no Johto or Hoenn badges yet".
-  loadBlob(prefs, "badgX", badgesX, sizeof(badgesX));
-  loadBlob(prefs, "badhX", badgesHardX, sizeof(badgesHardX));
   region = prefs.getUChar("reg", REGION_ALL);
   if (region >= REGION_COUNT) region = REGION_ALL;
   // A save from the Kanto-only build has neither key; getBytes leaves the
@@ -1437,8 +1518,6 @@ void Pet::load() {
   loadBlob(prefs, "eggR", eggByRegion, sizeof(eggByRegion));
   prefs.getString("tnam", trainerName, sizeof(trainerName));
   if (avatar >= AVATAR_COUNT) avatar = 0;   // a save from when there were four
-  badges = prefs.getUShort("badg", 0);
-  badgesHard = prefs.getUShort("badh", 0);
   if (!isEgg() && moveCount() == 0 && lastLearnLevel == 0) {
     // save from before moves existed: hand it the set it should already have
     // rather than a queue of every gate it ever passed

@@ -191,6 +191,14 @@ int main(int argc, char **argv) {
          before ? MOVE_TBL[before].name : "-",
          pet.moves[1] ? MOVE_TBL[pet.moves[1]].name : "-");
 
+  Pet afterPick;
+  afterPick.begin();
+  if (memcmp(afterPick.moves, pet.moves, sizeof(pet.moves))) {
+    printf("FAIL: live move selection lost on immediate reboot\n");
+    return 1;
+  }
+  printf("PASS: live move selection survives immediate reboot\n");
+
   // the swap must never leave the same move in two slots
   bool dupe = false;
   for (int i = 0; i < MOVE_SLOTS; i++)

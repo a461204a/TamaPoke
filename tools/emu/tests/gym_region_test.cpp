@@ -27,6 +27,8 @@ int FakeSerial::available() { return 0; }
 String FakeSerial::readStringUntil(char) { return String(""); }
 
 void setup();
+void onTap(int16_t x, int16_t y);
+extern bool gymOpen, gymPick, gymHard, playerOpen;
 void startTrainerBattle(uint8_t idx, bool hard);
 void startBattle(int16_t dex, uint8_t lvl);
 void battleTap(int16_t x, int16_t y);
@@ -76,8 +78,52 @@ static int playGymToWin(int16_t seenDex[TRAINER_TEAM_MAX]) {
   return seen;
 }
 
+// Replay the reported 2/8, 4/8, 1/8 -> 0/8, 0/8, 0/8 cold boot. Reset the
+// volatile selection explicitly before running the real setup() path again.
+static void checkGymBoot() {
+  pet.dbgHatchAs(9, false);
+  gymOpen = gymPick = true;
+  onTap(233, 136); // Kanto
+  onTap(233, 80);  // difficulty pill
+  ck(gymHard, "can switch from easy to hard");
+  gymOpen = false;
+  const int counts[] = {2, 4, 1};
+  for (int r = 0; r < 3; ++r)
+    for (int i = 0; i < counts[r]; ++i) pet.winBadge(r, i, gymHard);
+  gymHard = false;
+  setup();
+  ck(gymHard && pet.gymBadgeCountIn(0, gymHard) == 2 &&
+     pet.gymBadgeCountIn(1, gymHard) == 4 && pet.gymBadgeCountIn(2, gymHard) == 1 &&
+     pet.badgeCount(false) == 0, "reboot keeps hard selected and all seven badges in place");
+
+  nvs().erase("gymHard"); // old firmware did not store the selection
+  gymHard = false;
+  setup();
+  ck(gymHard, "a legacy save with only hard badges opens on hard");
+  gymOpen = true;
+  onTap(233, 80);
+  gymOpen = false;
+  ck(!gymHard && nvs().count("gymHard"), "switching back to easy saves immediately");
+  gymHard = true;
+  setup();
+  ck(!gymHard && pet.badgeCount(true) == 7 && !pet.badgeCount(false),
+     "an explicit easy selection wins over the legacy fallback");
+
+  playerOpen = true;
+  const uint8_t avatar = pet.avatar;
+  onTap(233, 100);
+  playerOpen = false;
+  Pet reboot;
+  reboot.begin();
+  ck(pet.avatar != avatar && reboot.avatar == pet.avatar, "avatar tap survives immediate reboot");
+  pet.factoryReset();
+  setup();
+  ck(!gymHard && !pet.badgeCount(true) && !pet.badgeCount(false), "wipe clears both ladders and difficulty");
+}
+
 int main() {
   setup();
+  checkGymBoot();
   // Lv.60 Blastoise (#9) so type chart & stats sweep cleanly
   pet.dbgHatchAs(9, false);
   pet.ivAtk = pet.ivDef = pet.ivSpe = pet.ivHp = 31;
@@ -208,6 +254,32 @@ int main() {
     Combatant c; combatantFromPet(c, p);
     ck(p.moves[0] == 1 && c.moves[0] == 1, "0-move species receives Tackle (#1) fallback");
   }
+
+  // 9. Earn the reported easy progress via actual victories, without relying
+  // on the later training reward to trigger an extra save.
+  pet.factoryReset();
+  setup();
+  pet.dbgHatchAs(9, false);
+  pet.ageMinutes = 60u * MINUTES_PER_LEVEL;
+  pet.moves[0] = MV_SURF;
+  pet.trAtk = pet.trMaxAtk();
+  pet.trDef = pet.trMaxDef();
+  pet.trSpe = pet.trMaxSpe();
+  squadMask = 1;
+  const int count[] = {2, 4, 1};
+  int wins = 0;
+  for (gymRegion = 0; gymRegion < 3; ++gymRegion) {
+    for (int i = 0; i < count[gymRegion]; ++i) {
+      int16_t seen[TRAINER_TEAM_MAX] = {};
+      startTrainerBattle(i, gymHard);
+      if (playGymToWin(seen) && btlWon && !battleOpen) ++wins;
+    }
+  }
+  Pet cold;
+  cold.begin();
+  ck(wins == 7 && cold.speciesId == 9 && cold.badgeMask(0, false) == 3 &&
+     cold.badgeMask(1, false) == 15 && cold.badgeMask(2, false) == 1 && cold.badgeCount(true) == 0,
+     "seven easy battles persist as 2/8, 4/8, 1/8 on immediate cold load");
 
   printf("\n%d failures\n", bad);
   return bad ? 1 : 0;

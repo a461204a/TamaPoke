@@ -235,16 +235,26 @@ public:
   uint16_t badgesX[GYM_REGIONS - 1] = { 0 };
   uint16_t badgesHardX[GYM_REGIONS - 1] = { 0 };
 
+  // Older saves have no preference. Only infer hard if it is the sole ladder
+  // with progress. An explicit choice always wins, even on an empty ladder.
+  bool preferredGymHard() {
+    return prefs.getBool("gymHard", badgeCount(true) && !badgeCount(false));
+  }
+  void rememberGymHard(bool hard) {
+    if (opened) prefs.putBool("gymHard", hard);
+  }
+  bool badgesSaved() const { return opened && badgeStoreOk; }
+
   uint16_t badgeMask(uint8_t rg, bool hard) const {
     if (rg == 0) return hard ? badgesHard : badges;
     if (rg >= GYM_REGIONS) return 0;
     return hard ? badgesHardX[rg - 1] : badgesX[rg - 1];
   }
   bool hasBadge(uint8_t rg, uint8_t i, bool hard) const {
-    return (badgeMask(rg, hard) >> i) & 1;
+    return i < TRAINER_COUNT && ((badgeMask(rg, hard) >> i) & 1);
   }
   void winBadge(uint8_t rg, uint8_t i, bool hard) {
-    if (rg >= GYM_REGIONS) return;
+    if (rg >= GYM_REGIONS || i >= TRAINER_COUNT) return;
     uint16_t bit = (uint16_t)1 << i;
     if (rg == 0) { if (hard) badgesHard |= bit; else badges |= bit; }
     else if (hard) badgesHardX[rg - 1] |= bit;
@@ -441,6 +451,11 @@ private:
   // The rule belongs here rather than at the call sites: every future throwaway
   // Pet is covered without anyone having to remember.
   bool opened = false;
+  bool badgeStoreOk = true;
+  // Cache only a fully verified pair of copies. Ordinary pet saves then
+  // leave the independent player progress alone.
+  uint16_t storedBadges[2][GYM_REGIONS] = {};
+  void syncBadges(bool boot);
   uint32_t lastTick = 0;
   uint8_t frozenPhase = 0;  // six-minute cycle for needs independent of level
   uint32_t advanceMinute();
