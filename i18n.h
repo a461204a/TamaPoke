@@ -135,6 +135,7 @@ enum StrId : uint8_t {
   S_BRI_HIGH, S_BRI_MED, S_BRI_LOW,  // 3-level brightness setting
   S_BATHING,        // bath status text ("Splish splash!" / "洗香香！")
   S_MON_STATS_FMT,  // banked mon detail sheet stat summary
+  S_BADGE_UNSAVED,  // neither persistent copy verified after a win
   STR_COUNT
 };
 
