@@ -84,6 +84,12 @@ uint8_t nextAvailableRegion(uint8_t from);
 
 class Pet {
 public:
+  // Preferences owns an open NVS handle. Destroying a shallow copy would
+  // close the player's save handle. Copy only the data needed for a battle.
+  Pet() = default;
+  Pet(const Pet &) = delete;
+  Pet &operator=(const Pet &) = delete;
+
   // Estadisticas 0..100
   uint8_t fullness = 80;  // comida
   uint8_t joy = 80;       // felicidad
@@ -197,6 +203,7 @@ public:
   // improving; ageMinutes is simply set to match its banked level, which keeps
   // level() working untouched rather than needing a second source of truth.
   bool frozen = false;
+  PartyMon toPartyMon() const;
   void reviveFrom(const PartyMon &m);
 
   // The player's own name, alongside the badges and the streak: it belongs to

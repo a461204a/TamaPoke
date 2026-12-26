@@ -46,7 +46,7 @@
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.11.5"
+#define FW_VERSION "3.11.6"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -250,6 +250,7 @@ extern const char *const SCREEN_NAME[SCR_COUNT];   // const is internal linkage 
 // produce one -- did not. A green emulator build is not proof the firmware
 // builds; only arduino-cli is.
 void bootReport();
+static char bootFault[24] = {};  // readable in Settings even without a USB monitor
 uint8_t uiCurrentScreen();
 // Declared here because renderMonSheet() and the sheet's tap handlers use both
 // ~4000 lines above where they are defined. The emulator generates a proto.h and
@@ -1251,6 +1252,7 @@ void handleSerial() {
     Serial.println();
     Serial.println("DONE");
   } else if (line == "HEALTH") {
+    if (*bootFault) Serial.printf("last reset=%s\n", bootFault);
     Serial.printf("up=%lus heap=%u min=%u sd=%d mon=%d\n",
                   (unsigned long)(millis() / 1000), ESP.getFreeHeap(),
                   ESP.getMinFreeHeap(), sdReady, pmd.loaded || mon.loaded);
@@ -2364,9 +2366,24 @@ uint8_t uiCurrentScreen() {
   return SCR_MAIN;
 }
 
-static void crumbDrop() {
+// Loading a fight happens between frames. Distinguish these steps from a
+// crash in the picker itself without writing to flash on each transition.
+enum { CR_SQUAD = SCR_COUNT, CR_FOE, CR_LOAD_YOU, CR_LOAD_FOE, CR_ENTER };
+static const char *crumbName(uint32_t id) {
+  if (id < SCR_COUNT) return SCREEN_NAME[id];
+  switch (id) {
+    case CR_SQUAD: return "squad";
+    case CR_FOE: return "foe";
+    case CR_LOAD_YOU: return "load1";
+    case CR_LOAD_FOE: return "load2";
+    case CR_ENTER: return "enter";
+    default: return "?";
+  }
+}
+
+static void crumbDrop(uint32_t id) {
   gCrumbMagic = CRUMB_MAGIC;
-  gCrumbScreen = uiCurrentScreen();
+  gCrumbScreen = id;
   gCrumbHeap = ESP.getFreeHeap();
 }
 
@@ -2389,22 +2406,32 @@ static const char *resetReasonName(int r) {
 // which screen was up and how much heap was left, which is the whole point.
 void bootReport() {
   int r = (int)esp_reset_reason();
-  bool bad = (r == ESP_RST_PANIC || r == ESP_RST_INT_WDT ||
-              r == ESP_RST_TASK_WDT || r == ESP_RST_WDT || r == ESP_RST_BROWNOUT);
+  const char *fault = nullptr;
+  switch (r) {
+    case ESP_RST_PANIC: fault = "PANIC"; break;
+    case ESP_RST_INT_WDT: fault = "IWDT"; break;
+    case ESP_RST_TASK_WDT: fault = "TWDT"; break;
+    case ESP_RST_WDT: fault = "WDT"; break;
+    case ESP_RST_BROWNOUT: fault = "BROWNOUT"; break;
+  }
+  bootFault[0] = 0;
+  if (fault) {
+    const char *where = gCrumbMagic == CRUMB_MAGIC ? crumbName(gCrumbScreen) : "?";
+    snprintf(bootFault, sizeof(bootFault), "%s/%s", fault, where);
+  }
   Serial.printf("boot: reset=%s heap=%u psram=%u\n", resetReasonName(r),
                 (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
-  if (bad && gCrumbMagic == CRUMB_MAGIC) {
+  if (fault && gCrumbMagic == CRUMB_MAGIC) {
     Serial.printf("CRASH: it died on the '%s' screen with heap=%u\n",
-                  gCrumbScreen < SCR_COUNT ? SCREEN_NAME[gCrumbScreen] : "?",
-                  (unsigned)gCrumbHeap);
-  } else if (bad) {
+                  crumbName(gCrumbScreen), (unsigned)gCrumbHeap);
+  } else if (fault) {
     Serial.println("CRASH: no breadcrumb (RTC memory was lost too)");
   }
   gCrumbMagic = 0;   // one report per crash, not on every later boot
 }
 
 void render() {
-  crumbDrop();   // so a crash can name the screen it happened on
+  crumbDrop(uiCurrentScreen());   // so a crash can name the screen it happened on
   if (pet.awaitingStarter()) {  // primera partida: region y luego inicial
     if (!starterRegionDone) renderRegionPick(RPICK_FOR_START);
     else renderStarterSelect();
@@ -3138,8 +3165,13 @@ void renderClock() {
   uiPrint(T(S_CLOCK_CANCEL));
 
   // version del firmware (discreta, abajo del todo)
-  char ver[20];
-  snprintf(ver, sizeof(ver), "TamaPoke v%s", FW_VERSION);
+  char ver[40];
+  if (*bootFault) {
+    uiSetColor(UI_BAR_BAD);
+    snprintf(ver, sizeof(ver), "v%s %s", FW_VERSION, bootFault);
+  } else {
+    snprintf(ver, sizeof(ver), "TamaPoke v%s", FW_VERSION);
+  }
   uiSetSize(1);
   uiSetCursor(CX - uiWHalf(ver), 436);
   uiPrint(ver);
@@ -3575,10 +3607,9 @@ static void buildSquad(uint8_t maxLvl, uint8_t maxCount, uint16_t mask) {
   btlPetIn = false;
   if (maxCount > TRAINER_TEAM_MAX) maxCount = TRAINER_TEAM_MAX;
   if (!pet.isEgg() && btlSquadN < maxCount && (mask & 1)) {
-    Pet tmp = pet;                       // a copy: the real pet is untouched
-    if (maxLvl && tmp.level() > maxLvl)
-      tmp.ageMinutes = (uint32_t)(maxLvl - 1) * MINUTES_PER_LEVEL;
-    combatantFromPet(btlSquad[btlSquadN++], tmp);
+    PartyMon m = pet.toPartyMon();
+    if (maxLvl && m.level > maxLvl) m.level = maxLvl;
+    combatantFromParty(btlSquad[btlSquadN++], m);
     btlPetIn = true;      // the training reward goes to whoever fought for it
   }
   for (int i = 0; i < PARTY_SLOTS && btlSquadN < maxCount; i++) {
@@ -3644,6 +3675,7 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   // BOTH ladders cap your level to the leader's best. Without it a L73 team
   // walks every trainer at 100% and the type chart never matters. Hard adds the
   // size cap on top, plus a smarter AI and better opposing IVs.
+  crumbDrop(CR_SQUAD);
   buildSquad(top, hard ? tr.count : TRAINER_TEAM_MAX, squadMask);
   if (!btlSquadN) return;
   btlRegion = gymRegion;
@@ -3652,6 +3684,7 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   btlHard = hard;
   btlFoeAt = 0;
   const Trainer &t = BTL_TRAINERS[idx];
+  crumbDrop(CR_FOE);
   foeFromSpecies(btlFoe, t.team[0].dex, t.team[0].level, hard ? HARD_IV : EASY_IV);
   btlMsgCount = 0;
   btlOver = false;
@@ -3663,8 +3696,11 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
   btlHpShown[0] = btlYou.maxHp;
   btlHpShown[1] = btlFoe.maxHp;
+  crumbDrop(CR_LOAD_YOU);
   btlSyncSprite(0, btlYou);
+  crumbDrop(CR_LOAD_FOE);
   btlSyncSprite(1, btlFoe);
+  crumbDrop(CR_ENTER);
   audioMusic(MUS_BATTLE);
   btlLungeUntil[0] = btlLungeUntil[1] = 0;
   btlHitUntil[0] = btlHitUntil[1] = 0;

@@ -121,7 +121,58 @@ static void checkGymBoot() {
   ck(!gymHard && !pet.badgeCount(true) && !pet.badgeCount(false), "wipe clears both ladders and difficulty");
 }
 
+void render();
+void onSwipe(int dir);
+extern bool pickOpen, movePickOpen;
+extern uint8_t pickTrainer, movePickSlot, movePickParty, movePickPage, rpickPage;
+
+// Read with a fresh handle after every win, without rebooting the live player
+// or triggering an extra save. A closed handle used to break ALL later writes.
+static void checkKantoStreak() {
+  pet.dbgHatchAs(26, false); // one live Lv.48 team member
+  pet.ageMinutes = 47u * MINUTES_PER_LEVEL;
+  pet.moves[0] = MV_TACKLE;
+  pet.moves[1] = 0;
+  pet.lastLearnLevel = pet.level(); // no pending level-up moves on load
+  pet.saveNow();
+  gymHard = false;
+  for (int i = 0; i < 6; ++i) {
+    gymOpen = gymPick = true;
+    rpickPage = 0;
+    onTap(233, 136); // Kanto
+    if (i == 5) onSwipe(-1); // next page
+    render();
+    onTap(233, 132 + 50 * (i % 5));
+    render();
+    ck(pickOpen && pickTrainer == i && (squadMask & 1), "trainer tap opens squad with live pet");
+    onTap(300, 372);
+    render();
+    const uint8_t cap[] = {14, 21, 24, 29, 43, 43};
+    ck(battleOpen && btlTrainer == i && btlYou.dex == 26 && btlYou.level == cap[i] &&
+       pet.ageMinutes == 47u * MINUTES_PER_LEVEL, "cap applies only to the battle copy");
+    int16_t seen[TRAINER_TEAM_MAX] = {};
+    ck(playGymToWin(seen) && btlWon && !battleOpen, "won the selected easy gym");
+    if (!i) {
+      movePickSlot = 1;
+      movePickParty = movePickPage = 0;
+      movePickOpen = true;
+      onTap(233, 100); // first relearnable move
+      ck(!movePickOpen && pet.moves[1] != 0, "edited moves after first battle");
+    }
+    Pet cold;
+    cold.begin();
+    printf("Kanto %d: live %d, cold %d, move %d -> %d\n", i + 1,
+           pet.gymBadgeCountIn(0, false), cold.gymBadgeCountIn(0, false), pet.moves[1], cold.moves[1]);
+    ck(pet.badgesSaved() && cold.badgeMask(0, false) == (1u << (i + 1)) - 1 && !cold.badgeCount(true),
+       "all easy badges already persisted before next gym");
+    ck(!memcmp(cold.moves, pet.moves, sizeof(pet.moves)), "edited moves survive cold load");
+  }
+}
+
 int main() {
+  setup();
+  checkKantoStreak();
+  pet.factoryReset();
   setup();
   checkGymBoot();
   // Lv.60 Blastoise (#9) so type chart & stats sweep cleanly
