@@ -87,6 +87,7 @@ void Pet::newEgg() {
   ageMinutes = 0;
   careMistakes = 0;
   mistakeCooldown = 0;
+  goodTicks = 0;
   sleeping = false;
   frozen = false;
   frozenPhase = 0;
@@ -116,6 +117,9 @@ void Pet::syncClock(uint32_t nowEpoch) {
 }
 
 uint32_t Pet::advanceMinute() {
+  // Rest and offline time count toward the hour, but only an awake live
+  // tick can actually record another care mistake.
+  if (mistakeCooldown) --mistakeCooldown;
   if (!frozen) return ++ageMinutes;
   frozenPhase = (frozenPhase + 1) % 6;
   return frozenPhase;
@@ -231,7 +235,6 @@ void Pet::tick() {
 
   // Descuido: dejar una estadistica por los suelos cuenta como error de
   // cuidado (con enfriamiento para no contar el mismo descuido cada minuto)
-  if (mistakeCooldown > 0) mistakeCooldown--;
   if (lowestStat() <= 10 && mistakeCooldown == 0) {
     if (careMistakes < 255) careMistakes++;  // saturate instead of wrapping to 0
     mistakeCooldown = 60;
@@ -288,6 +291,7 @@ void Pet::reviveFrom(const PartyMon &m) {
   medals = m.medals;
   careMistakes = 0;
   mistakeCooldown = 0;
+  goodTicks = 0;
   sleeping = false;
   bond = 0;
   bondToday = 0;
@@ -1318,6 +1322,10 @@ void Pet::save() {
   prefs.putShort("eggT2", eggTarget);
   prefs.putUChar("crack", eggTaps);
   prefs.putUChar("mist", careMistakes);
+  prefs.putUChar("mistCd", mistakeCooldown);
+  prefs.putUShort("defMin", goodTicks);
+  prefs.putUChar("evoWait", evoDeclinedLv);
+  prefs.putUInt("farWait", farDeclinedAge);
   prefs.putBool("sleep", sleeping);
   prefs.putUChar("lend", lastEnd);
   if (lastSeenEpoch) prefs.putUInt("seen", lastSeenEpoch);
@@ -1388,6 +1396,10 @@ void Pet::load() {
   }
   eggTaps = prefs.getUChar("crack", 0);
   careMistakes = prefs.getUChar("mist", 0);
+  mistakeCooldown = prefs.getUChar("mistCd", 0);
+  goodTicks = prefs.getUShort("defMin", 0);
+  evoDeclinedLv = prefs.getUChar("evoWait", 0);
+  farDeclinedAge = prefs.getUInt("farWait", 0);
   sleeping = prefs.getBool("sleep", false);
   lastEnd = prefs.getUChar("lend", CER_NONE);
   loadBlob(prefs, "dexreg", dexReg, sizeof(dexReg));

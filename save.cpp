@@ -11,6 +11,8 @@ const SaveField SAVE_FIELDS[] = {
   { "ene", SK_U8 },     { "hyg", SK_U8 },     { "poop", SK_U8 },
   { "wgt", SK_U8 },     { "age", SK_U32 },    { "dexn", SK_I16 },
   { "eggT2", SK_I16 },  { "crack", SK_U8 },   { "mist", SK_U8 },
+  { "mistCd", SK_U8 },  { "defMin", SK_U16 },
+  { "evoWait", SK_U8 }, { "farWait", SK_U32 },
   { "sleep", SK_BOOL }, { "lend", SK_U8 },    { "seen", SK_U32 },
   { "bondDay", SK_U8 },
   { "bond", SK_U8 },    { "nick", SK_STR },   { "froz", SK_BOOL }, { "frphase", SK_U8 },

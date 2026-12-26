@@ -56,8 +56,8 @@ uint16_t stagedStat(uint16_t base, int8_t stage) {
   return v < 1 ? 1 : (v > 65535 ? 65535 : (uint16_t)v);
 }
 
-static uint16_t effStat(const Combatant &c, uint8_t idx) {
-  uint16_t v = stagedStat(c.base[idx], c.stage[idx]);
+static uint16_t effStat(const Combatant &c, uint8_t idx, bool ignoreStage = false) {
+  uint16_t v = stagedStat(c.base[idx], ignoreStage ? 0 : c.stage[idx]);
   // burn halves physical attack, paralysis halves speed -- the two ailments
   // that do something beyond chip damage
   if (idx == SI_ATK && c.ailment == AIL_BURN) v = v / 2 ? v / 2 : 1;
@@ -74,25 +74,23 @@ uint16_t battleDamage(const Combatant &atk, const Combatant &def, uint8_t mv,
   const MoveEntry &m = MOVE_TBL[mv];
   if (m.cat == MC_STATUS) return 0;
 
+  // Fixed damage ignores stat modifiers, but still cannot hit an immune
+  // species. Prediction and resolution must agree for the AI to choose well.
+  uint16_t eff = typeEffVsDex(m.type, def.dex);
+  if (!eff) return 0;
   if (m.effect == EF_FIXED_LVL) return atk.level ? atk.level : 1;
   if (m.effect == EF_FIXED) return m.param > 0 ? (uint16_t)m.param : 1;
 
-  uint16_t A = (m.cat == MC_PHYS) ? effStat(atk, SI_ATK) : effStat(atk, SI_SPA);
-  uint16_t D = (m.cat == MC_PHYS) ? effStat(def, SI_DEF) : effStat(def, SI_SPD);
-  // A critical hit ignores the defender's positive stages and the attacker's
-  // negative ones, so a Barrier cannot make you immune to a lucky roll.
-  if (crit) {
-    A = (m.cat == MC_PHYS) ? atk.base[SI_ATK] : atk.base[SI_SPA];
-    D = (m.cat == MC_PHYS) ? def.base[SI_DEF] : def.base[SI_SPD];
-  }
-  if (!D) D = 1;
+  // A critical hit bypasses only adverse stages, never burn or a boost.
+  uint8_t ai = (m.cat == MC_PHYS) ? SI_ATK : SI_SPA;
+  uint8_t di = (m.cat == MC_PHYS) ? SI_DEF : SI_SPD;
+  uint16_t A = effStat(atk, ai, crit && atk.stage[ai] < 0);
+  uint16_t D = effStat(def, di, crit && def.stage[di] > 0);
 
   uint32_t dmg = (2UL * atk.level / 5 + 2) * m.power * A / D / 50 + 2;
   if (crit) dmg *= 2;
   if (hasStab(atk.dex, m.type)) dmg = dmg * 3 / 2;
-  uint16_t eff = typeEffVsDex(m.type, def.dex);
   dmg = dmg * eff / 100;
-  if (eff == 0) return 0;               // immune: no chip, no minimum
   dmg = dmg * roll / 255;
   return dmg < 1 ? 1 : (dmg > 65535 ? 65535 : (uint16_t)dmg);
 }
@@ -101,6 +99,8 @@ uint16_t battleDamage(const Combatant &atk, const Combatant &def, uint8_t mv,
 
 bool battleMovesFirst(const Combatant &a, uint8_t ma,
                       const Combatant &b, uint8_t mb) {
+  if (a.charging) ma = a.charging;
+  if (b.charging) mb = b.charging;
   int pa = (ma && ma < MOVE_COUNT && MOVE_TBL[ma].effect == EF_PRIORITY)
                ? MOVE_TBL[ma].param : 0;
   int pb = (mb && mb < MOVE_COUNT && MOVE_TBL[mb].effect == EF_PRIORITY)
@@ -153,9 +153,9 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
     if (random(100) < 33) {               // hits itself instead
       uint16_t self = (2UL * atk.level / 5 + 2) * 40 *
                           atk.base[SI_ATK] / (atk.base[SI_DEF] ? atk.base[SI_DEF] : 1) / 50 + 2;
+      log.damage = self < atk.hp ? self : atk.hp;
       hurt(atk, self);
       log.hurtSelf = true;
-      log.damage = self;
       return;
     }
   }
@@ -171,6 +171,14 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
   if (!mv || mv >= MOVE_COUNT) { log.skipped = true; return; }
   const MoveEntry &m = MOVE_TBL[mv];
   log.move = mv;
+
+  // Only Fly and Dig set the invulnerability flag. Self-targeted moves
+  // still work while the opponent is out of reach.
+  if (m.target == TG_FOE && def.charging && def.charging < MOVE_COUNT &&
+      MOVE_TBL[def.charging].effect == EF_CHARGE && MOVE_TBL[def.charging].param == 1) {
+    log.missed = true;
+    return;
+  }
 
   // --- accuracy. acc 0 means it cannot miss (SWIFT, and every status move)
   if (m.acc && m.effect != EF_NEVER_MISS && random(100) >= m.acc) {
@@ -193,17 +201,18 @@ void battleAct(Combatant &atk, Combatant &def, uint8_t mv, TurnLog &log) {
 
   // --- damage, including multi-hit
   uint8_t hits = (m.effect == EF_MULTI) ? (uint8_t)(2 + random(4)) : 1;
-  uint16_t total = 0;
+  uint16_t hpBefore = def.hp;
   log.effPct = typeEffVsDex(m.type, def.dex);
   if (log.effPct == 0) { log.immune = true; return; }
   for (uint8_t h = 0; h < hits; h++) {
     bool crit = random(16) == 0;                 // ~6%, the series' base rate
     uint16_t d = battleDamage(atk, def, mv, crit, (uint8_t)(217 + random(39)));
-    total += d;
     if (crit) log.crit = true;
     hurt(def, d);
     if (def.fainted()) { hits = h + 1; break; }
   }
+  // Overkill neither heals the attacker nor causes additional recoil.
+  uint16_t total = hpBefore - def.hp;
   log.hits = hits;
   log.damage = total;
 
@@ -244,8 +253,8 @@ void battleEndTurn(Combatant &c, TurnLog &log) {
   if (c.ailment == AIL_BURN || c.ailment == AIL_POISON) {
     uint16_t chip = c.maxHp / 16;
     if (!chip) chip = 1;
+    log.damage = chip < c.hp ? chip : c.hp;
     hurt(c, chip);
-    log.damage = chip;
     log.inflicted = c.ailment;
     log.targetFainted = c.fainted();
   }
@@ -260,7 +269,7 @@ uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
   if (!n) return 0;
   if (!smart) return legal[random(n)];
 
-  int16_t bestScore = -32768;
+  int32_t bestScore = -32768;
   uint8_t best = legal[0];
   for (uint8_t i = 0; i < n; i++) {
     uint8_t mv = legal[i];
@@ -289,6 +298,7 @@ uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
       }
     } else {
       uint16_t dmg = battleDamage(self, foe, mv, false, 236);  // average roll
+      if (!dmg) continue;  // an immune target also blocks the secondary effect
       sc = dmg;
       if (dmg >= foe.hp) sc += 1000;              // a kill this turn beats all
       uint8_t acc = m.acc ? m.acc : 100;
@@ -299,7 +309,7 @@ uint8_t aiChooseMove(const Combatant &self, const Combatant &foe, bool smart) {
       if (m.ailment != AIL_NONE && foe.ailment == AIL_NONE)
         sc += m.ailChance / 4;
     }
-    if (sc > bestScore) { bestScore = (int16_t)sc; best = mv; }
+    if (sc > bestScore) { bestScore = sc; best = mv; }
   }
   return best;
 }
