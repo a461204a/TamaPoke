@@ -408,22 +408,27 @@ void Pet::snapshotForParty() {
   // what this depends on, so retire_test drives the real update() rather than
   // calling the two halves by hand.
   if (retireIsEarly()) return;
-  endedMon = PartyMon();
-  endedMon.dex = speciesId;
-  endedMon.level = level();
-  endedMon.medals = medals;
-  endedMon.ivAtk = ivAtk;
-  endedMon.ivDef = ivDef;
-  endedMon.ivSpe = ivSpe;
-  endedMon.ivHp = ivHp;
-  endedMon.trAtk = trAtk;
-  endedMon.trDef = trDef;
-  endedMon.trSpe = trSpe;
-  endedMon.shiny = shiny ? 1 : 0;
-  for (int i = 0; i < MOVE_SLOTS; i++) endedMon.moves[i] = moves[i];  // frozen too
-  strncpy(endedMon.nick, nick, sizeof(endedMon.nick) - 1);
-  endedMon.nick[sizeof(endedMon.nick) - 1] = 0;
+  endedMon = toPartyMon();
   endedKind = ceremony;
+}
+
+PartyMon Pet::toPartyMon() const {
+  PartyMon m;
+  m.dex = speciesId;
+  m.level = level();
+  m.medals = medals;
+  m.ivAtk = ivAtk;
+  m.ivDef = ivDef;
+  m.ivSpe = ivSpe;
+  m.ivHp = ivHp;
+  m.trAtk = trAtk;
+  m.trDef = trDef;
+  m.trSpe = trSpe;
+  m.shiny = shiny ? 1 : 0;
+  for (int i = 0; i < MOVE_SLOTS; i++) m.moves[i] = moves[i];
+  strncpy(m.nick, nick, sizeof(m.nick) - 1);
+  m.nick[sizeof(m.nick) - 1] = 0;
+  return m;
 }
 
 // vuelca el guardado periodico pendiente (lo llama el loop en un momento sin

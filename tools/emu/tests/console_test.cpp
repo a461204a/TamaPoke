@@ -58,8 +58,28 @@ static std::string runConsole(const std::vector<std::string> &lines){
   return out;
 }
 
+extern uint32_t gCrumbMagic;
+void emuSetResetReason(int r);
+void bootReport();
+
 int main(){
   setup();
+  // A USB monitor may only be connected after the board has rebooted.
+  render();
+  emuSetResetReason(ESP_RST_PANIC);
+  bootReport();
+  render();
+  ck(runConsole({"HEALTH"}).find("last reset=PANIC/region") != std::string::npos,
+     "last crash and screen still available after rendering");
+  gCrumbMagic = 0; // simulate lost RTC memory
+  emuSetResetReason(ESP_RST_BROWNOUT);
+  bootReport();
+  ck(runConsole({"HEALTH"}).find("last reset=BROWNOUT/?") != std::string::npos,
+     "brownout without retained RTC data has no guessed screen");
+  emuSetResetReason(ESP_RST_POWERON);
+  bootReport();
+  ck(runConsole({"HEALTH"}).find("last reset=") == std::string::npos,
+     "clean boot clears the crash indicator");
   for (int i=0;i<4;i++) render();
   if (pet.awaitingStarter()) pet.chooseStarter(4);
   if (pet.isEgg()) pet.dbgHatchAs(59,false);

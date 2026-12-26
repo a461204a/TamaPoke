@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,22 +16,39 @@ void nvsLoad(const char *path);
 void nvsSave(const char *path);
 
 class Preferences {
+  // ESP32 Preferences copies the NVS handle by value. Destruction closes
+  // that handle even if the original object still exists. Each new begin()
+  // has an independent handle, even for the same namespace.
+  std::shared_ptr<bool> handle;
+  bool readOnly = false;
+  bool active() const { return handle && *handle; }
+  bool writable() const { return active() && !readOnly; }
+
 public:
   NvsStore &kv = nvs();
-  bool begin(const char *, bool = false) { return true; }
-  void end() {}
-  void clear() { kv.clear(); }
-  bool remove(const char *k) { return kv.erase(k) > 0; }
-  bool isKey(const char *k) { return kv.count(k) != 0; }
+  ~Preferences() { end(); }
+  bool begin(const char *, bool ro = false) {
+    if (handle) return false;
+    handle = std::make_shared<bool>(true);
+    readOnly = ro;
+    return true;
+  }
+  void end() {
+    if (handle) *handle = false;
+    handle.reset();
+  }
+  void clear() { if (writable()) kv.clear(); }
+  bool remove(const char *k) { return writable() && kv.erase(k) > 0; }
+  bool isKey(const char *k) { return active() && kv.count(k) != 0; }
 
   template <typename T> void putT(const char *k, T v) {
-    if (nvsFail && nvsFail(k, true)) return;
+    if (!writable() || (nvsFail && nvsFail(k, true))) return;
     std::vector<uint8_t> b(sizeof(T));
     memcpy(b.data(), &v, sizeof(T));
     kv[k] = b;
   }
   template <typename T> T getT(const char *k, T d) {
-    if (nvsFail && nvsFail(k, false)) return d;
+    if (!active() || (nvsFail && nvsFail(k, false))) return d;
     auto it = kv.find(k);
     if (it == kv.end() || it->second.size() != sizeof(T)) return d;
     T v; memcpy(&v, it->second.data(), sizeof(T)); return v;
@@ -48,13 +66,14 @@ public:
   void putUShort(const char *k, uint16_t v) { putT(k, v); }
   uint16_t getUShort(const char *k, uint16_t d = 0) { return getT(k, d); }
   void putBytes(const char *k, const void *p, size_t n) {
-    if (nvsFail && nvsFail(k, true)) return;
+    if (!writable() || (nvsFail && nvsFail(k, true))) return;
     const uint8_t *b = (const uint8_t *)p;
     kv[k] = std::vector<uint8_t>(b, b + n);
   }
   // Size of a stored blob, 0 if absent. The firmware uses it to tell an
   // old, shorter record layout from the current one (see Party::begin).
   size_t getBytesLength(const char *k) {
+    if (!active()) return 0;
     auto it = kv.find(k);
     return it == kv.end() ? 0 : it->second.size();
   }
@@ -70,7 +89,7 @@ public:
   // the badge arrays and eggByRegion at their zero initialiser on a real board,
   // while every test on this stub happily read a sane prefix and passed.
   size_t getBytes(const char *k, void *p, size_t n) {
-    if (nvsFail && nvsFail(k, false)) return 0;
+    if (!active() || (nvsFail && nvsFail(k, false))) return 0;
     auto it = kv.find(k);
     if (it == kv.end()) return 0;
     if (it->second.size() > n) return 0;      // hardware copies nothing here
@@ -78,12 +97,13 @@ public:
     return it->second.size();
   }
   void putString(const char *k, const char *v) {
+    if (!writable()) return;
     kv[k] = std::vector<uint8_t>(v, v + strlen(v) + 1);
   }
   size_t getString(const char *k, char *out, size_t n) {
     // The stored size already includes the terminator. ESP32 Preferences
     // copies the entire string on an exact fit and nothing on overflow.
-    if (!k || !out || !n) return 0;
+    if (!active() || !k || !out || !n) return 0;
     auto it = kv.find(k);
     if (it == kv.end() || it->second.empty() || it->second.size() > n ||
         it->second.back() != 0) return 0;
