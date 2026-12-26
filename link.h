@@ -129,6 +129,9 @@ struct Link {
   uint8_t turn = 0;            // the exchange both sides are on
   uint8_t pendingAct = 0;      // host: the guest's action for `turn`, 0 = none
   bool youWon = false;
+  bool endPending = false;    // guest has not displayed the outcome yet
+  bool freshRematch = false;  // no action yet in the new battle
+  bool awaitingFinal = false; // END arrived before the result for our action
 
   // guest: the last turn the host resolved. `resultNew` is cleared by whoever
   // renders it, so a dropped or duplicated frame cannot replay a turn twice.
@@ -141,6 +144,8 @@ struct Link {
   uint8_t txN = 0;
   bool txLive = false;
   uint8_t endRetries = 0;
+  uint8_t rematchRetries = 0;
+  uint8_t queuedAct = 0;       // first guest action while the host is still rearming
   uint32_t txAt = 0;
   uint32_t lastRx = 0;
   uint8_t resendSeq = 0;       // varies the resend interval, see LINK_JITTER_MS

@@ -12,6 +12,7 @@
 #include "party.h"
 #include "battle.h"
 #include "link.h"
+#include "i18n.h"
 #include <cstdio>
 uint32_t g_seed=5; FakeSerial Serial; FakeESP ESP; FakeWire Wire;
 volatile int g_touchX=0,g_touchY=0; volatile bool g_touchDown=false;
@@ -28,7 +29,9 @@ extern Combatant btlSquad[];
 extern uint8_t btlSquadN, btlSquadAt, btlFoeAt, btlMenu, btlMsgCount;
 extern uint8_t btlMyAct, btlFoeSquadN;
 extern Combatant btlFoeSquad[];
-extern uint16_t squadMask;
+extern uint16_t squadMask, btlHpShown[2];
+extern int8_t btlSwapWho;
+extern char btlMsg[][80];
 extern bool pickOpen, lanWantHost;
 extern uint8_t pickTrainer, pickPage;
 extern bool pickHard;
@@ -196,6 +199,133 @@ int main(){
   lan.resultN = 3; lan.resultNew = true;
   render();
   ck(!lan.resultNew && btlYou.hp==before, "a runt result is dropped, not half-applied");
+
+  // Returning a previously injured member on each side must start at the
+  // old HP. Let the actual renderer ease the bars once on every switch.
+  lan.isHost = false;
+  startLinkBattle();
+  auto deliver = [](const LinkResult &turn) {
+    uint8_t frame[3 + sizeof(LinkResult)] = {LM_RESULT, 1 + sizeof(LinkResult), lan.turn};
+    memcpy(frame + 3, &turn, sizeof(turn));
+    lan.onPacket(frame, sizeof(frame));
+    render();
+  };
+  LinkResult both{};
+  both.hostHp = 28; both.guestHp = 39;
+  deliver(both);
+  both.hostIdx = both.guestIdx = 1;
+  both.hostHp = 11; both.guestHp = 22;
+  deliver(both);
+  both.hostIdx = both.guestIdx = 0;
+  both.hostHp = 28; both.guestHp = 39;
+  deliver(both);
+  ck(btlHpShown[1] == 28 && btlHpShown[0] == 39, "both returning HP bars start at the saved health");
+  ck(btlFoeSquad[1].hp == 11 && btlSquad[1].hp == 22, "switching preserves both wounded reserves");
+  ck(btlMsgCount >= 2, "the guest sees both switches even when neither side attacked");
+
+  // Polling runs before touch, and rendering after it. A result can be
+  // queued while the visible controls are still the waiting panel.
+  startLinkBattle();
+  lan.state = LINK_WAITING;
+  uint8_t reply[3 + sizeof(both)] = {LM_RESULT, 1 + sizeof(both), lan.turn};
+  memcpy(reply + 3, &both, sizeof(both));
+  lan.onPacket(reply, sizeof(reply));
+  battleTap(149, 296);
+  ck(lan.resultNew && !btlMenu, "a queued reply cannot expose the fight buttons before rendering");
+  render();
+
+  // A simultaneous switch must not consume sleep turns. Neither incoming
+  // combatant is attempting a move this turn.
+  lan.isHost = true; lan.state = LINK_READY;
+  startLinkBattle();
+  btlYou.recharge = btlFoe.recharge = true;
+  btlSquad[1].ailment = btlFoeSquad[1].ailment = AIL_SLEEP;
+  btlSquad[1].ailTurns = btlFoeSquad[1].ailTurns = 2;
+  lan.pendingAct = LINK_ACT_SWITCH_TO(1);
+  btlMenu = 2;
+  battleTap(317, 296);
+  ck(btlSquadAt == 1 && btlFoeAt == 1 && !btlSquad[0].recharge && !btlFoeSquad[0].recharge,
+     "both switches actually happened and cleared recharge on both sides");
+  ck(btlYou.ailTurns == 2 && btlFoe.ailTurns == 2, "switching in never spends a sleeping turn");
+
+  // The wire must describe actions that actually happened, not selections.
+  startLinkBattle();
+  btlYou.recharge = true;
+  btlFoe.ailment = AIL_SLEEP; btlFoe.ailTurns = 2;
+  lan.pendingAct = LINK_ACT_MOVE(0);
+  btlMenu = 1;
+  battleTap(149, 296);
+  memcpy(&sentTurn, lastPkt + 3, sizeof(sentTurn));
+  ck(lastPkt[0] == LM_RESULT && !sentTurn.hostMove && !sentTurn.guestMove,
+     "the guest is not told that a sleeping or recharging creature attacked");
+
+  startLinkBattle();
+  btlYou.moves[0] = MV_TACKLE;
+  btlYou.base[SI_SPE] = 500;
+  btlFoe.moves[0] = MV_TACKLE;
+  btlFoe.hp = 1;
+  lan.pendingAct = LINK_ACT_MOVE(0);
+  btlMenu = 1;
+  battleTap(149, 296);
+  memcpy(&sentTurn, lastPkt + 3, sizeof(sentTurn));
+  ck(lastPkt[0] == LM_RESULT && btlFoe.fainted() && btlSwapWho == 1 &&
+     sentTurn.hostMove == MV_TACKLE && sentTurn.guestMove == 0, "a KO before acting cancels the move shown on the guest");
+
+  startLinkBattle();
+  btlYou.charging = MV_DIG;
+  btlYou.moves[0] = MV_QUICK_ATTACK;
+  btlFoe.moves[0] = MV_SWORDS_DANCE;
+  lan.pendingAct = LINK_ACT_MOVE(0);
+  btlMenu = 1;
+  battleTap(149, 296);
+  memcpy(&sentTurn, lastPkt + 3, sizeof(sentTurn));
+  ck(lastPkt[0] == LM_RESULT && sentTurn.hostMove == MV_DIG && !btlYou.charging,
+     "the guest sees the completed charge, not the button tapped on turn two");
+
+  // All packets received between two frames are drained before render().
+  // A quick rematch must not erase an unseen win or its last HP snapshot.
+  lan.begin(false, "GUEST");
+  lan.addMon(mon(9, 50, "SHELL"));
+  lan.theirs[0] = mon(6, 50, "BLAZE");
+  lan.theirsN = 1; lan.state = LINK_READY;
+  startLinkBattle();
+  LinkResult final{};
+  final.guestHp = 7; final.hostHp = 0; final.guestMove = MV_TACKLE;
+  uint8_t snapshot[3 + sizeof(final)] = {LM_RESULT, 1 + sizeof(final), 0};
+  memcpy(snapshot + 3, &final, sizeof(final));
+  const uint8_t end[] = {LM_END, 1, 0}, again[] = {LM_REMATCH, 0};
+  lan.onPacket(snapshot, sizeof(snapshot));
+  lan.onPacket(end, sizeof(end));
+  lan.onPacket(again, sizeof(again));
+  // A duplicate of the previous match can be queued behind REMATCH.
+  lan.onPacket(snapshot, sizeof(snapshot));
+  lan.onPacket(end, sizeof(end));
+  render();
+  ck(btlOver && btlWon && btlFoe.fainted() && btlYou.hp == 7,
+     "a rematch before the next frame cannot erase the previous victory");
+  battleTap(233, 296);
+  ck(!battleOpen && lanOpen && lan.ready() && lan.turn == 0,
+     "dismissing the win reaches turn zero despite delayed result and END packets");
+  lanOpen = false;
+  startLinkBattle();
+  render();
+  ck(!btlOver && btlYou.hp == btlYou.maxHp && btlFoe.hp == btlFoe.maxHp,
+     "the new battle has no stale ending or HP");
+
+  // A late double KO needs two move lines, two faint lines and a verdict,
+  // but the panel only draws four lines. Keep the last line for the verdict.
+  lan.state = LINK_WAITING;
+  lan.onPacket(end, sizeof(end));
+  render();
+  ck(btlWon && btlOver, "END before a result still presents the outcome");
+  final.hostHp = final.guestHp = 0;
+  final.hostMove = MV_TACKLE;
+  memcpy(snapshot + 3, &final, sizeof(final));
+  lan.onPacket(snapshot, sizeof(snapshot));
+  render();
+  ck(btlFoe.fainted() && btlYou.fainted() && btlOver && btlWon &&
+     btlMsgCount > 0 && btlMsgCount <= 4 && !strcmp(btlMsg[btlMsgCount - 1], T(S_BTL_WIN)),
+     "a late double KO updates both health bars and leaves the verdict on screen");
 
   // --- the team you pick is the team that gets offered
   {
