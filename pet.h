@@ -303,14 +303,13 @@ public:
   void eggTap();  // tocar el huevo: 3 toques y eclosiona
   void newEgg();   // empezar de cero con un inicial aleatorio
   void release();  // soltar (pulsacion larga + confirmar)
+  void syncClock(uint32_t nowEpoch, uint32_t anchor, uint32_t liveMs);
   void syncClock(uint32_t nowEpoch);  // aplica el tiempo transcurrido apagado
   void setClock(uint32_t nowEpoch);   // fija la hora sin aplicar progresion
   uint32_t savedSeenEpoch() { return prefs.getUInt("seen", 0); }
   void startFarewell();  // tambien usable desde la consola serie (BYE)
-  // Retire on demand. Before the farewell is earned this is the SAME ceremony
-  // -- the creature is banked exactly as it would be -- but it hands the next
-  // creature EVO_PENALTY_LEVELS on every evolution threshold. Retiring one that
-  // has already earned its farewell costs nothing: it is then just the button.
+  // Early retirement skips banking and delays the next pet's evolution.
+  // A pet that already earned its farewell gets the normal farewell.
   void startRetire();
   bool canRetireNow() const;
   bool retireIsFree() const { return canFarewellNow(); }
@@ -335,10 +334,7 @@ public:
   bool canEvolveNow() const;  // condiciones de evolucion cumplidas (lista)
   void evolve();              // dispara la transformacion (la llama un toque del usuario)
   bool canFarewellNow() const;  // forma final + 7 dias: lista para despedirse (boton)
-  // Total neglect RIGHT NOW. THE single answer: tick() counts against it and
-  // canRunawayNow() re-checks it, because neglectTicks is frozen (neither
-  // counted nor cleared) while asleep and so can outlive the state that
-  // earned it -- see sleep_test.
+  // The live stats and the duration must both qualify before a runaway.
   bool inTotalNeglect() const { return !fullness && !joy && !energy && !hygiene; }
   bool canRunawayNow() const;   // abandono total 1h: lista para escaparse (boton triste)
   // el usuario decide en un dialogo; "mantener/quedaros" pospone y re-ofrece luego
@@ -404,7 +400,8 @@ public:
   float ceremonyT() const {
     if (ceremony == CER_NONE) return 0.0f;
     uint32_t n = millis();
-    uint32_t left = ceremonyUntil > n ? ceremonyUntil - n : 0;
+    int32_t left = (int32_t)(ceremonyUntil - n);
+    if (left <= 0) return 1.0f;
     return 1.0f - (float)left / (float)CEREMONY_MS;
   }
 
@@ -445,6 +442,8 @@ private:
   // Pet is covered without anyone having to remember.
   bool opened = false;
   uint32_t lastTick = 0;
+  uint8_t frozenPhase = 0;  // six-minute cycle for needs independent of level
+  uint32_t advanceMinute();
   uint32_t eatUntil = 0;
   uint32_t heartUntil = 0;
   uint32_t evolveUntil = 0;
@@ -467,7 +466,7 @@ private:
   uint32_t milestoneUntil = 0; // celebracion de hito de racha
 
   uint32_t today() const { return lastSeenEpoch ? clockLocalDay(lastSeenEpoch) : 0; }
-  void registerCare();   // primer cuidado del dia: racha + vinculo
+  void registerCare(uint8_t gain = 0);
   void addBond(uint8_t amt);
   uint8_t rollIV(int bonus) const;  // una tirada 8-31 empujada por el cuidado
   void rollIVs();                   // los 4, con las garantias de legendario/shiny

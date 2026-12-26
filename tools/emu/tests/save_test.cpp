@@ -51,6 +51,11 @@ int main(){
   // what commits everything set above. save() itself is private on purpose.
   pet.renameTrainer("DYLAN");
 
+  Preferences settings;
+  settings.begin("tamapoke", false);
+  settings.putUChar("dim", 2);
+  settings.end();
+
   // --- COMPLETENESS. Everything the firmware stored must be in the table.
   // This is what stops the backup rotting: add a key to pet.cpp and forget
   // save.cpp, and this fails instead of quietly dropping it from every export.
@@ -103,6 +108,9 @@ int main(){
 
   Pet p2; Party q2;
   p2.begin(); q2.begin();
+  settings.begin("tamapoke", true);
+  ck(settings.getUChar("dim", 0) == 2, "screen brightness survives export and restore");
+  settings.end();
   ck(p2.speciesId==6 && p2.shiny, "the creature is back, shiny and all");
   ck(p2.ageMinutes==72UL*MINUTES_PER_LEVEL, "at the age it was");
   ck(p2.ivAtk==31 && p2.ivDef==7 && p2.ivSpe==22 && p2.ivHp==19, "with its IVs");

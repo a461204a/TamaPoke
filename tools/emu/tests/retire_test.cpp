@@ -55,7 +55,7 @@ int main(){
   ck(EVO_PENALTY_LEVELS == (24*60)/MINUTES_PER_LEVEL,
      "the penalty is a day expressed in levels, not a hardcoded 24");
 
-  // --- a young creature can be retired, and it really is banked
+  // --- a young creature can be retired without being banked
   {
     Pet p; Party q; p.begin(); q.begin();
     young(p, 4, 21);                        // a Charmeleon, nowhere near 3 days
@@ -157,6 +157,40 @@ int main(){
     Pet again; again.begin();
     ck(again.evoPenalty() == EVO_PENALTY_LEVELS, "the debt is persisted");
     ck(again.isEgg(), "and so is the egg it came with");
+  }
+
+  // A power cut cancels the ceremony. Its unspent penalty cannot
+  // suppress banking when the same creature is later released normally.
+  {
+    nvs().clear();
+    Pet p; p.begin();
+    young(p, 4, 12);
+    p.startRetire();
+    Preferences legacy; legacy.begin("tamapoke", false);
+    legacy.putBool("rtpn", true);  // old firmware wrote this during the animation
+    legacy.end();
+    Pet again; again.begin();
+    ck(again.speciesId == 4 && again.ceremony == CER_NONE, "a reboot interrupted retirement");
+    Party q; q.begin();
+    again.release();
+    finish(again, q);
+    ck(q.count() == 1 && q.slots[0].dex == 4, "a later normal release still banks the pet");
+    ck(!again.evoPenalty(), "an interrupted retirement leaves no debt on a later egg");
+  }
+
+  // A ceremony can span the 32-bit millis() rollover.
+  {
+    gNow = UINT32_MAX - CEREMONY_MS / 2;
+    Pet p; p.begin();
+    young(p, 4, 10);
+    p.release();
+    gNow += CEREMONY_MS / 4;
+    p.update(gNow);
+    ck(!p.isEgg() && p.ceremonyT() > 0.24f && p.ceremonyT() < 0.26f,
+       "the ceremony does not end early near rollover");
+    gNow += CEREMONY_MS;
+    p.update(gNow);
+    ck(p.isEgg() && p.endedKind == CER_RELEASE, "the ceremony ends after rollover");
   }
 
   printf("%s\n", bad?"FAILURES":"all good");

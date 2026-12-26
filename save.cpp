@@ -12,13 +12,14 @@ const SaveField SAVE_FIELDS[] = {
   { "wgt", SK_U8 },     { "age", SK_U32 },    { "dexn", SK_I16 },
   { "eggT2", SK_I16 },  { "crack", SK_U8 },   { "mist", SK_U8 },
   { "sleep", SK_BOOL }, { "lend", SK_U8 },    { "seen", SK_U32 },
-  { "bond", SK_U8 },    { "nick", SK_STR },   { "froz", SK_BOOL },
+  { "bondDay", SK_U8 },
+  { "bond", SK_U8 },    { "nick", SK_STR },   { "froz", SK_BOOL }, { "frphase", SK_U8 },
   // individual values and training
   { "ivat", SK_U8 },    { "ivdf", SK_U8 },    { "ivsp", SK_U8 },
   { "ivhp", SK_U8 },    { "tatk", SK_U8 },    { "tdef", SK_U8 },
   { "tspe", SK_U8 },
   // moves
-  { "mvs", SK_BYTES },  { "mvlv", SK_U8 },
+  { "mvs", SK_BYTES },  { "mvlv", SK_U8 }, { "mvq", SK_BYTES },
   // flags
   { "bk", SK_BOOL },    { "shy", SK_BOOL },   { "eshy", SK_BOOL },
   { "stpk", SK_BOOL },  { "evop", SK_U8 },    { "slpa", SK_U8 },    { "rtpn", SK_BOOL },
@@ -33,7 +34,7 @@ const SaveField SAVE_FIELDS[] = {
   // the banked creatures
   { "party", SK_BYTES }, { "box", SK_BYTES },
   // settings, so a restored device plays the way it did
-  { "lang", SK_U8 },    { "snd", SK_BOOL },   { "vol", SK_U8 },
+  { "lang", SK_U8 },    { "snd", SK_BOOL },   { "vol", SK_U8 }, { "dim", SK_U8 },
 };
 const uint16_t SAVE_FIELD_COUNT = sizeof(SAVE_FIELDS) / sizeof(SAVE_FIELDS[0]);
 

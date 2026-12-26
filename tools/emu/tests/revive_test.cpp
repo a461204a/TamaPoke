@@ -36,6 +36,29 @@ int main(){
   printf("     after ~400 game-minutes: level %u (was %u)\n", p.level(), lvl);
   ck(p.level()==lvl, "does not age");
 
+  // The clock path used at boot must agree with the live tick.
+  const uint32_t base = 1800000000;
+  p.setClock(base);
+  Pet offline; offline.begin();
+  offline.syncClock(base + 3 * 3600);
+  ck(offline.level() == lvl && offline.ageMinutes == p.ageMinutes,
+     "a frozen companion does not level up while powered off");
+  ck(offline.fullness < p.fullness && offline.savedSeenEpoch() == base + 3 * 3600,
+     "offline needs still drain and the clock advances");
+
+  p.toggleLight();
+  p.fullness = p.joy = p.hygiene = 80;
+  for (int i = 0; i < 6; ++i) p.dbgTick();
+  ck(p.fullness == 77 && p.joy == 77 && p.hygiene == 78,
+     "frozen sleep drains every two/three minutes, not every minute");
+  p.dbgTick();
+  p.saveNow();
+  Pet resumed; resumed.begin();
+  uint8_t food = resumed.fullness;
+  resumed.dbgTick();
+  ck(resumed.fullness == food - 1, "the frozen sleep cycle resumes across reboot");
+  p.toggleLight();
+
   // and cannot be taken away
   p.ageMinutes = 10UL*24*60;
   ck(!p.canFarewellNow(), "is never offered a farewell");

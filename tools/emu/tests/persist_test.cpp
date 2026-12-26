@@ -30,6 +30,24 @@ int main(){
   Pet p; p.begin();
   if (p.awaitingStarter()) p.chooseStarter(4);
   if (p.isEgg()) p.dbgHatchAs(4,false);
+
+  // Deferring a prompt affects this individual only.
+  p.ageMinutes = 49 * MINUTES_PER_LEVEL;
+  p.declineEvolve();
+  ck(p.canEvolveNow() && !p.wantEvolveButton(), "evolution deferred for this level");
+  p.newEgg();
+  p.dbgHatchAs(4, false);
+  p.ageMinutes = 15 * MINUTES_PER_LEVEL;
+  ck(p.canEvolveNow() && p.wantEvolveButton(), "the next pet gets its first evolution prompt");
+  p.dbgHatchAs(6, false);
+  p.ageMinutes = FAREWELL_AGE_MIN;
+  p.declineFarewell();
+  ck(p.canFarewellNow() && !p.wantFarewellButton(), "farewell deferred for this pet");
+  p.newEgg();
+  p.dbgHatchAs(6, false);
+  p.ageMinutes = FAREWELL_AGE_MIN;
+  ck(p.canFarewellNow() && p.wantFarewellButton(), "the next pet gets its own farewell prompt");
+
   award(p);
   ck(intact(p), "progress is set");
 
