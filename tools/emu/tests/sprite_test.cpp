@@ -15,6 +15,7 @@
 #include "party.h"
 #include "sdmon.h"
 #include <cstdio>
+#include <string>
 #include <cstring>
 uint32_t g_seed=7; FakeSerial Serial; FakeESP ESP; FakeWire Wire;
 volatile int g_touchX=0,g_touchY=0; volatile bool g_touchDown=false;
@@ -28,6 +29,16 @@ static void ck(bool ok,const char*w){printf("%s  %s\n",ok?"PASS":"FAIL",w); if(!
 
 int main(){
   emuSetSpriteDir(SPRITE_DIR);
+
+  {
+    std::string dir = SPRITE_DIR;
+    while (dir.size() < 96) dir += "/.";
+    emuSetSpriteDir(dir.c_str());
+    PmdMon m;
+    ck(m.load(258, false), "sprite directories longer than 64 characters work");
+    m.unload();
+    emuSetSpriteDir(SPRITE_DIR);
+  }
 
   // the exact creature that was reported, and the exact one it turned into
   {

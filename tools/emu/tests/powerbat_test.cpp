@@ -74,6 +74,20 @@ int main() {
   ck(clockOfflineMinutes(10000, 10000 + 600, 600000) == 0, "live minutes not double-counted as offline");
   ck(clockOfflineMinutes(10000, 10000 + 900, 300000) == 10, "true offline gap computed accurately");
 
+  {
+    Pet p; p.begin();
+    p.dbgHatchAs(4, false);
+    p.setClock(e);
+    for (int i = 0; i < 5; ++i) p.dbgTick();
+    p.syncClock(e + 900, e, 300000);
+    ck(p.ageMinutes == 15, "5 live plus 10 offline minutes are applied exactly once");
+    p.syncClock(e + 1200, e + 900, 300000);
+    ck(p.ageMinutes == 15, "a live-only correction adds no extra time");
+    p.syncClock(e + 7200, 0, 300000);
+    ck(p.ageMinutes == 15, "no catch-up from a synthetic RTC seed");
+    p.factoryReset();
+  }
+
   // --- Pet: careMistakes saturation & backward clock streak ---
   Pet pet;
   pet.begin();
@@ -92,6 +106,20 @@ int main() {
   pet.setClock(clockCivilEpoch(2026, 12, 17, 12, 0, 0));
   pet.feedBerry(0);
   ck(pet.streak == s1, "backward clock adjustment preserves streak");
+
+  // Include the first daily bonus and a multi-point award at the cap.
+  pet.setClock(clockCivilEpoch(2026, 12, 21, 12, 0, 0));
+  uint8_t start = pet.bond;
+  for (int i = 0; i < 15; i++) pet.caress();
+  pet.feedBerry(25 % 3);
+  ck(pet.bond == start + 20, "daily bond gain stops exactly at 20");
+  Pet again; again.begin();
+  again.setClock(pet.lastSeenEpoch);
+  again.caress();
+  ck(again.bond == start + 20, "a reboot does not refill today's bond allowance");
+  again.setClock(pet.lastSeenEpoch + 86400);
+  again.feedBerry(25 % 3);
+  ck(again.bond == start + 26, "tomorrow's first favourite berry counts along with daily care");
 
   // --- btpolicy sanity ---
   ck(!btBondingAllowed(false), "boot BLE session refuses new bonds");

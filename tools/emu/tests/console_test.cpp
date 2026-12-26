@@ -71,6 +71,7 @@ int main(){
     m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=17; party.replaceAt(i,m); }
   pet.renameTrainer("ASH");        // persists everything above
 
+  pet.dbgTick();  // a minute newer than the last NVS write
   std::string out = runConsole({"EXPORT"});
   ck(out.find("# TamaPoke save") != std::string::npos, "EXPORT says what it is");
 
@@ -101,7 +102,7 @@ int main(){
   Pet p2; Party q2;
   p2.begin(); q2.begin();
   ck(!strcmp(p2.trainerName,"ASH"), "the trainer name came back");
-  ck(p2.speciesId==59 && p2.ageMinutes==61UL*MINUTES_PER_LEVEL,
+  ck(p2.speciesId==59 && p2.ageMinutes==61UL*MINUTES_PER_LEVEL + 1,
      "so did the creature and its age");
   ck(p2.ivAtk==29 && p2.ivHp==13 && p2.badges==0x0055 && p2.streak==8,
      "and the IVs, badges and streak");

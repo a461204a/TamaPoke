@@ -46,7 +46,7 @@
 
 // Version del firmware. Subir este numero en cada release (y manifest.json para
 // el instalador web). Se muestra en la pantalla de ajustes y por serie al arrancar.
-#define FW_VERSION "3.11"
+#define FW_VERSION "3.11.1"
 
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
@@ -698,28 +698,11 @@ static bool gRtcSeeded = false;
 static void applyNetEpoch(uint32_t e) {
   if (!e) return;
   rtcSetEpoch(e);
-  uint32_t anchor = gClockLiveAnchor;
-  bool anchorReal = (anchor >= REAL_EPOCH_FLOOR);
-  if (gRtcSeeded || !anchorReal) {
-    // First real timestamp after a power-loss RTC reset or synthetic 2026-01-01 seed.
-    // Only apply offline catch-up if we had a genuine prior real timestamp.
-    if (anchorReal) {
-      uint32_t offMin = clockOfflineMinutes(anchor, e, millis() - gClockLiveMs);
-      if (offMin >= 2) pet.syncClock(e);
-      else pet.setClock(e);
-    } else {
-      pet.setClock(e);
-    }
-    gRtcSeeded = false;
-  } else {
-    // Avoid double-counting live minutes already aged via Pet::update().
-    uint32_t offMin = clockOfflineMinutes(anchor, e, millis() - gClockLiveMs);
-    if (offMin >= 2) {
-      pet.syncClock(e);
-    } else {
-      pet.setClock(e);
-    }
-  }
+  // The synthetic RTC seed is not a previous real timestamp. When a real
+  // anchor exists, subtract live time once, even if NVS was saved mid-session.
+  uint32_t anchor = gClockLiveAnchor >= REAL_EPOCH_FLOOR ? gClockLiveAnchor : 0;
+  pet.syncClock(e, anchor, millis() - gClockLiveMs);
+  gRtcSeeded = false;
   gClockLiveAnchor = e;
   gClockLiveMs = millis();
 }
@@ -1185,6 +1168,7 @@ void handleSerial() {
     // Prints the whole save as a block of IMPORT commands. Pasting that block
     // back is the restore -- there is no separate format to get wrong, and no
     // single 2000-character line for a terminal to mangle.
+    pet.saveNow();  // include live progress even before the next autosave
     static uint8_t buf[2048];
     size_t n = saveExport(buf, sizeof(buf));
     if (!n) { Serial.println("EXPORT FAIL"); return; }

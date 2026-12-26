@@ -30,7 +30,7 @@ static uint8_t *slurp(const std::string &path, uint32_t *size) {
   fseek(f, 0, SEEK_END);
   long n = ftell(f);
   fseek(f, 0, SEEK_SET);
-  if (n <= 0) { fclose(f); return nullptr; }
+  if (n <= 0 || (unsigned long)n > UINT32_MAX) { fclose(f); return nullptr; }
   uint8_t *b = (uint8_t *)malloc(n);
   if (!b || fread(b, 1, n, f) != (size_t)n) { free(b); fclose(f); return nullptr; }
   fclose(f);
@@ -41,13 +41,17 @@ static uint8_t *slurp(const std::string &path, uint32_t *size) {
 bool PmdMon::load(int16_t dexNum, bool shiny) {
   if (dexNum < 1 || dexNum > 999) return false;
   unload();
-  char p[64];
-  snprintf(p, sizeof(p), "%s/p%s%03u.bin", g_spriteDir.c_str(), shiny ? "s" : "", (unsigned)dexNum);
+  // Only the filename is bounded. A long checkout path used to truncate
+  // the full path, sometimes opening the directory itself as a sprite.
+  char name[16];
   uint32_t size = 0;
-  blob = slurp(p, &size);
+  if (shiny) {
+    snprintf(name, sizeof(name), "/ps%03u.bin", (unsigned)dexNum);
+    blob = slurp(g_spriteDir + name, &size);
+  }
   if (!blob) {
-    snprintf(p, sizeof(p), "%s/p%03u.bin", g_spriteDir.c_str(), (unsigned)dexNum);
-    blob = slurp(p, &size);
+    snprintf(name, sizeof(name), "/p%03u.bin", (unsigned)dexNum);
+    blob = slurp(g_spriteDir + name, &size);
   }
   if (!blob) return false;
   if (size < 7 || memcmp(blob, "TPK2", 4) != 0) { unload(); return false; }

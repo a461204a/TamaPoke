@@ -104,6 +104,51 @@ int main() {
   printf("     L100 learnables not yet known: %u\n", n);
   ck(!alreadyKnown, "pendingLearnables never offers a known move");
 
+  // Compare the pending list with the same unlock rules as the picker.
+  {
+    int mismatch = 0;
+    for (int16_t d = 1; d <= DEX_COUNT; ++d) {
+      Pet q;
+      q.dbgHatchAs(d, false);
+      for (int lvl : {1, 22, 39, 40, 100}) {
+        q.ageMinutes = (lvl - 1) * MINUTES_PER_LEVEL;
+        uint8_t list[MOVE_COUNT];
+        uint8_t count = q.pendingLearnables(list, sizeof(list));
+        bool expected[MOVE_COUNT] = {};
+        for (uint8_t i = 0; i < learnCount(d); ++i) {
+          uint8_t mv = learnMove(d, i);
+          if (mv && mv < MOVE_COUNT && moveUnlockLevel(d, i) <= lvl && !q.knowsMove(mv))
+            expected[mv] = true;
+        }
+        for (uint8_t i = 0; i < count; ++i) {
+          if (list[i] >= MOVE_COUNT || !expected[list[i]]) ++mismatch;
+          else expected[list[i]] = false;
+        }
+        for (bool missing : expected) if (missing) ++mismatch;
+      }
+    }
+    ck(!mismatch, "pending moves agree with the level gate across the whole dex");
+  }
+
+  // Crossing several gates offline must not lose the unanswered ones on restart.
+  {
+    Pet q; q.begin();
+    q.newEgg();
+    q.dbgHatchAs(4, false);
+    q.setClock(1800000000);
+    q.syncClock(1800000000 + 45 * 3600);
+    ck(q.learnQCount >= 2, "offline level-ups offer moves immediately");
+    q.checkLearnGates();
+    ck(q.learnQCount >= 2, "the fixture has multiple offers");
+    q.declineLearn();
+    uint8_t remaining = q.learnOffer();
+    Pet restored; restored.begin();
+    ck(remaining && restored.learnOffer() == remaining, "only unanswered offers survive a restart");
+    restored.acceptLearn(0);
+    Pet done; done.begin();
+    ck(done.moves[0] == remaining && !done.hasLearnOffer(), "answered moves stay answered");
+  }
+
   // --- party migration: a blob written in the OLD layout (no moves[]) must
   // survive, with slots still aligned. This is the case that silently
   // corrupted the party if migrated by a plain getBytes().

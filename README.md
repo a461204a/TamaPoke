@@ -3,7 +3,7 @@
 [![網頁一鍵安裝](https://img.shields.io/badge/網頁安裝-Chrome%20%2F%20Edge-FF6B00?logo=googlechrome&logoColor=white)](https://a461204a.github.io/TamaPoke/web/)
 [![MakerWorld 3D 外殼](https://img.shields.io/badge/MakerWorld-3D%20列印外殼-00AE42?logo=bambulab&logoColor=white)](https://makerworld.com/zh/models/2937822-tamapoke-a-pokemon-pokeball-tamagotchi)
 ![開發板](https://img.shields.io/badge/board-ESP32--S3%20round%20AMOLED-E7352C?logo=espressif&logoColor=white)
-![韌體版本](https://img.shields.io/badge/firmware-v3.11-8A2BE2)
+![韌體版本](https://img.shields.io/badge/firmware-v3.11.1-8A2BE2)
 ![授權](https://img.shields.io/badge/code-MIT%20%2F%20CC%20BY--NC--SA-blue)
 ![介面語言](https://img.shields.io/badge/languages-7%20(含繁體中文)-FFCB05)
 [![Stars](https://img.shields.io/github/stars/a461204a/TamaPoke?style=flat&logo=github&color=yellow)](https://github.com/a461204a/TamaPoke/stargazers)
@@ -173,7 +173,7 @@
 
 ### 連續天數、親密度、獎牌與圖鑑
 - **連續照顧天數（Streak）**：跨寶可夢累計，每天首次照顧推進一天；在 **3 / 7 / 30 / 100 天**有里程碑慶祝，中斷一天即歸零。
-- **親密度（Bond）**：隨照顧與摸頭緩慢上升（每日上限 +20），失誤時下降。連續天數與親密度會同步提升下一顆蛋的稀有度、異色機率與個體值保底。
+- **親密度（Bond）**：隨照顧與摸頭緩慢上升（含當日首次照顧獎勵，每日合計上限 +20），失誤時下降。連續天數與親密度會同步提升下一顆蛋的稀有度、異色機率與個體值保底。
 - **8 枚獎牌**：Lv10 / Lv25 / Lv50、找到最愛樹果、連續 7 天、親密度滿格、最終型態、體態健康（體重 0 且 0 失誤）。
 - **圖鑑（809 隻＋異色）**：依地區分組瀏覽（上下滑切換地區、左右滑翻頁）。
 

@@ -89,6 +89,10 @@ void Pet::newEgg() {
   mistakeCooldown = 0;
   sleeping = false;
   frozen = false;
+  frozenPhase = 0;
+  sleepAuto = SLEEP_NONE;
+  evoDeclinedLv = 0;
+  farDeclinedAge = 0;
   learnQCount = 0;
   lastLearnLevel = 0;
   save();
@@ -108,10 +112,19 @@ void Pet::setClock(uint32_t nowEpoch) {
 }
 
 void Pet::syncClock(uint32_t nowEpoch) {
-  uint32_t seen = prefs.getUInt("seen", 0);
+  syncClock(nowEpoch, savedSeenEpoch(), 0);
+}
+
+uint32_t Pet::advanceMinute() {
+  if (!frozen) return ++ageMinutes;
+  frozenPhase = (frozenPhase + 1) % 6;
+  return frozenPhase;
+}
+
+void Pet::syncClock(uint32_t nowEpoch, uint32_t anchor, uint32_t liveMs) {
   lastSeenEpoch = nowEpoch;
   if (nowEpoch == 0) return;
-  uint32_t mins = (seen && nowEpoch > seen) ? (nowEpoch - seen) / 60 : 0;
+  uint32_t mins = clockOfflineMinutes(anchor, nowEpoch, liveMs);
   if (mins < 2 || ceremony != CER_NONE || starterPick) {
     save();  // primera vez, sin tiempo que aplicar o aun eligiendo inicial
     return;
@@ -119,18 +132,18 @@ void Pet::syncClock(uint32_t nowEpoch) {
   if (mins > 14UL * 24 * 60) mins = 14UL * 24 * 60;  // tope: 2 semanas
 
   for (uint32_t i = 0; i < mins; i++) {
-    ageMinutes++;
+    uint32_t minute = advanceMinute();
     if (isEgg()) {
       if (ageMinutes >= 3) hatch();  // eclosiona en tu ausencia
       continue;
     }
     if (sleeping) {  // descanso: baja lento y con suelo, igual que en vivo
       energy = clamp100(energy + 6);
-      if (ageMinutes % 2 == 0) {
+      if (minute % 2 == 0) {
         fullness = dropTo(fullness, 1, 30);
         joy = dropTo(joy, 1, 35);
       }
-      if (ageMinutes % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
+      if (minute % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
       continue;
     }
     fullness = dropTo(fullness, 2, 15);
@@ -143,6 +156,7 @@ void Pet::syncClock(uint32_t nowEpoch) {
       uint8_t p = poops + mins / 240;
       poops = p > 3 ? 3 : p;
     }
+    checkLearnGates();
     // la evolucion NO se aplica offline: queda lista y la dispara el usuario
     // tocando al bicho cuando vuelve (para que vea la transformacion)
   }
@@ -152,7 +166,7 @@ void Pet::syncClock(uint32_t nowEpoch) {
 
 void Pet::update(uint32_t nowMs) {
   // fin de ceremonia: la criatura se va y queda un huevo nuevo
-  if (ceremony != CER_NONE && millis() > ceremonyUntil) {
+  if (ceremony != CER_NONE && (int32_t)(nowMs - ceremonyUntil) >= 0) {
     snapshotForParty();  // hand it over BEFORE newEgg() erases everything
     newEgg();
     return;
@@ -169,7 +183,7 @@ void Pet::tick() {
                             // tiempo corriera aqui, el huevo eclosionaria solo a
                             // los 3 min con la especie sorteada y se perderia la
                             // eleccion del jugador
-  if (!frozen) ageMinutes++;   // a revived companion does not age
+  uint32_t minute = advanceMinute();
 
   if (isEgg()) {
     if (ageMinutes >= 3) hatch();  // si no lo tocas, eclosiona solo a los 3 min
@@ -185,19 +199,19 @@ void Pet::tick() {
   // El peso aun se quema y el descanso cuenta para la DEF (ver defTick).
   if (sleeping) {
     energy = clamp100(energy + 6);
-    if (weight > 0 && ageMinutes % 3 == 0) weight--;
-    if (ageMinutes % 2 == 0) {                 // ~4x mas lento que despierto
+    if (weight > 0 && minute % 3 == 0) weight--;
+    if (minute % 2 == 0) {                 // ~4x mas lento que despierto
       fullness = dropTo(fullness, 1, 30);
       joy = dropTo(joy, 1, 35);
     }
-    if (ageMinutes % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
+    if (minute % 3 == 0) hygiene = dropTo(hygiene, 1, 45);
     defTick(true);  // descansar tambien es bienestar: cuenta para la DEF
     checkMedals();  // aun puede cruzar un nivel por edad mientras duerme
     if (++ticksSinceSave >= 5) pendingSave = true;
     return;
   }
 
-  if (ageMinutes % MINUTES_PER_LEVEL == 0) sfxPlay(SFX_LEVEL);  // subio de nivel (despierto)
+  if (!frozen && ageMinutes % MINUTES_PER_LEVEL == 0) sfxPlay(SFX_LEVEL);  // subio de nivel (despierto)
 
   fullness = clamp100(fullness - 2);
   energy = clamp100(energy - 1);
@@ -206,7 +220,7 @@ void Pet::tick() {
   hygiene = clamp100(hygiene - 1 - 4 * poops);
   // el sobrepeso da pereza: la energia cae el doble
   if (weight > 50) energy = clamp100(energy - 1);
-  if (weight > 0 && ageMinutes % 3 == 0) weight--;
+  if (weight > 0 && minute % 3 == 0) weight--;
 
   defTick(false);  // la calma forja la defensa
 
@@ -283,6 +297,8 @@ void Pet::reviveFrom(const PartyMon &m) {
   hygiene = 100;
   poops = 0;
   frozen = true;
+  frozenPhase = 0;
+  sleepAuto = SLEEP_NONE;
   strncpy(nick, m.nick, sizeof(nick) - 1);
   nick[sizeof(nick) - 1] = 0;
   registerSpecies(speciesId);
@@ -525,11 +541,14 @@ int Pet::careBonus() const {
 }
 
 // primer cuidado del dia: avanza la racha y afianza el vinculo
-void Pet::registerCare() {
+void Pet::registerCare(uint8_t gain) {
   if (isEgg() || ceremony != CER_NONE) return;
+  neglectTicks = 0;  // even if this care is consumed in full on the next tick
   uint32_t d = today();
-  if (d == 0 || d == lastCareDay) return;  // sin reloj, o ya conto hoy
-  if (lastCareDay != 0 && d < lastCareDay) return;  // clock moved backwards: keep streak
+  if (d <= lastCareDay) {  // same day, no clock or a backwards correction
+    addBond(gain);
+    return;
+  }
   if (lastCareDay == 0 || d == lastCareDay + 1) {
     streak++;
   } else {
@@ -539,7 +558,7 @@ void Pet::registerCare() {
   lastCareDay = d;
   bondToday = 0;
   if (streak > bestStreak) bestStreak = streak;
-  bond = clamp100(bond + 4);
+  addBond(4 + gain);  // first care and its bonus share the same daily limit
   uint16_t ms = (streak >= 100) ? 100 : (streak >= 30) ? 30
               : (streak >= 7)   ? 7   : (streak >= 3)  ? 3 : 0;
   if (ms > lastMilestone) {
@@ -552,6 +571,7 @@ void Pet::registerCare() {
 
 void Pet::addBond(uint8_t amt) {
   if (bondToday >= 20) return;  // tope diario: el vinculo no se farmea
+  if (amt > 20 - bondToday) amt = 20 - bondToday;
   bond = clamp100(bond + amt);
   bondToday += amt;
 }
@@ -801,9 +821,9 @@ uint8_t Pet::pendingLearnables(uint8_t *out, uint8_t max) const {
   if (isEgg() || !out || !max) return 0;
   uint8_t lvl = level(), n = learnCount(speciesId), w = 0;
   for (uint8_t i = 0; i < n && w < max; i++) {
-    if (learnLevel(speciesId, i) > lvl) break;
+    if (moveUnlockLevel(speciesId, i) > lvl) continue;
     uint8_t mv = learnMove(speciesId, i);
-    if (knowsMove(mv)) continue;
+    if (!mv || mv >= MOVE_COUNT || knowsMove(mv)) continue;
     bool dup = false;                     // do not offer the same move twice
     for (uint8_t j = 0; j < w; j++)
       if (out[j] == mv) { dup = true; break; }
@@ -897,7 +917,6 @@ bool Pet::canRetireNow() const {
 void Pet::startRetire() {
   if (!canRetireNow()) return;
   retirePending = !canFarewellNow();
-  save();
   startFarewell();
   // An early retire is NOT the good ending and must not pay like one.
   // startFarewell() sets lastEnd = CER_FAREWELL, which blesses the next egg --
@@ -1020,17 +1039,17 @@ void Pet::feed() {
 void Pet::feedBerry(uint8_t color) {
   if (ceremony != CER_NONE) return;
   if (isEgg() || sleeping) return;
-  if (lovesBerry(color)) {
+  bool favourite = lovesBerry(color);
+  if (favourite) {
     fullness = clamp100(fullness + 35);
     joy = clamp100(joy + 10);
     heartUntil = millis() + HEART_MS;  // "le encanta!"
     berryKnown = true;                 // descubierto: se muestra en la ficha
-    addBond(2);
   } else {
     fullness = clamp100(fullness + 25);
   }
   eatUntil = millis() + EAT_ANIM_MS;
-  registerCare();
+  registerCare(favourite ? 2 : 0);
   save();
 }
 
@@ -1069,8 +1088,7 @@ uint8_t Pet::playResult(uint8_t score) {
   // base, a full one is worth more. The daily cap in addBond() still stops it
   // being farmed -- this changes how fast a good session gets there, not the
   // ceiling.
-  addBond((uint8_t)(2 + gain / 6));
-  registerCare();
+  registerCare(2 + gain / 6);
   save();
   return gain;
 }
@@ -1116,8 +1134,7 @@ uint8_t Pet::trainSpeed(uint16_t hits) {
   // base, a full one is worth more. The daily cap in addBond() still stops it
   // being farmed -- this changes how fast a good session gets there, not the
   // ceiling.
-  addBond((uint8_t)(2 + gain / 6));
-  registerCare();
+  registerCare(2 + gain / 6);
   save();
   return gain;
 }
@@ -1141,8 +1158,7 @@ uint8_t Pet::trainStrength(uint16_t hits) {
   // base, a full one is worth more. The daily cap in addBond() still stops it
   // being farmed -- this changes how fast a good session gets there, not the
   // ceiling.
-  addBond((uint8_t)(2 + gain / 6));
-  registerCare();
+  registerCare(2 + gain / 6);
   save();
   return gain;
 }
@@ -1154,8 +1170,7 @@ void Pet::play() {
   energy = clamp100(energy - 10);
   fullness = clamp100(fullness - 5);
   heartUntil = millis() + HEART_MS;
-  addBond(2);
-  registerCare();
+  registerCare(2);
   save();
 }
 
@@ -1226,8 +1241,7 @@ void Pet::clean() {
   if (ceremony != CER_NONE) return;
   poops = 0;
   hygiene = 100;
-  addBond(1);
-  registerCare();
+  registerCare(1);
   save();
 }
 
@@ -1236,8 +1250,8 @@ void Pet::caress() {
   if (isEgg() || sleeping) return;
   joy = clamp100(joy + 5);
   heartUntil = millis() + HEART_MS;
-  addBond(1);
-  registerCare();
+  registerCare(1);
+  pendingSave = true;
 }
 
 void Pet::eggTap() {
@@ -1276,6 +1290,11 @@ void Pet::save() {
   prefs.putUChar("tspe", trSpe);
   prefs.putBytes("mvs", moves, sizeof(moves));
   prefs.putUChar("mvlv", lastLearnLevel);
+  // lastLearnLevel includes queued gates. Persist their unanswered moves
+  // alongside it, padding with zero so a cleared queue stays cleared.
+  uint8_t offers[sizeof(learnQueue)] = {};
+  memcpy(offers, learnQueue, learnQCount);
+  prefs.putBytes("mvq", offers, sizeof(offers));
   prefs.putUChar("avtr", avatar);
   prefs.putUChar("reg", region);
   prefs.putBytes("badgX", badgesX, sizeof(badgesX));
@@ -1283,6 +1302,7 @@ void Pet::save() {
   prefs.putBytes("eggR", eggByRegion, sizeof(eggByRegion));
   prefs.putString("tnam", trainerName);
   prefs.putBool("froz", frozen);
+  prefs.putUChar("frphase", frozenPhase);
   prefs.putUShort("badg", badges);
   prefs.putUShort("badh", badgesHard);
   prefs.putBool("bk", berryKnown);
@@ -1291,7 +1311,7 @@ void Pet::save() {
   prefs.putBool("stpk", starterPick);
   prefs.putUChar("evop", evoPen);
   prefs.putUChar("slpa", sleepAuto);
-  prefs.putBool("rtpn", retirePending);
+  prefs.putBool("rtpn", false);  // clear interrupted retirements for older firmware too
   prefs.putBytes("dexsh", dexShinyReg, sizeof(dexShinyReg));
   prefs.putUInt("age", ageMinutes);
   prefs.putShort("dexn", speciesId);
@@ -1306,6 +1326,7 @@ void Pet::save() {
   prefs.putUShort("bstrk", bestStreak);
   prefs.putUInt("cday", lastCareDay);
   prefs.putUChar("bond", bond);
+  prefs.putUChar("bondDay", bondToday);
   prefs.putUShort("medal", medals);
   prefs.putUShort("tmedal", totalMedals);
   prefs.putUShort("mstone", lastMilestone);
@@ -1349,7 +1370,9 @@ void Pet::load() {
   starterPick = prefs.getBool("stpk", false);
   evoPen = prefs.getUChar("evop", 0);
   sleepAuto = prefs.getUChar("slpa", SLEEP_NONE);
-  retirePending = prefs.getBool("rtpn", false);
+  // Ceremonies do not resume on boot. An old in-progress marker would
+  // otherwise discard the pet on its next ordinary release.
+  retirePending = false;
   loadBlob(prefs, "dexsh", dexShinyReg, sizeof(dexShinyReg));
   ageMinutes = prefs.getUInt("age", 0);
   if (prefs.isKey("dexn")) {
@@ -1372,6 +1395,7 @@ void Pet::load() {
   bestStreak = prefs.getUShort("bstrk", 0);
   lastCareDay = prefs.getUInt("cday", 0);
   bond = prefs.getUChar("bond", 0);
+  bondToday = lastCareDay ? prefs.getUChar("bondDay", 0) : 0;
   medals = prefs.getUShort("medal", 0);
   totalMedals = prefs.getUShort("tmedal", 0);
   lastMilestone = prefs.getUShort("mstone", 0);
@@ -1388,6 +1412,7 @@ void Pet::load() {
     if (moves[i] >= MOVE_COUNT) moves[i] = 0;   // never index MOVE_TBL with junk
   lastLearnLevel = prefs.getUChar("mvlv", 0);
   frozen = prefs.getBool("froz", false);
+  frozenPhase = prefs.getUChar("frphase", 0) % 6;
   avatar = prefs.getUChar("avtr", 0);
   // Absent on a Kanto-only save, which leaves both arrays zeroed -- exactly
   // "no Johto or Hoenn badges yet".
@@ -1408,7 +1433,13 @@ void Pet::load() {
     relearnFromLevel();
     lastLearnLevel = level();
   }
-  learnQCount = 0;      // rebuilt from lastLearnLevel by the next tick
+  learnQCount = 0;
+  if (!isEgg()) {
+    uint8_t offers[sizeof(learnQueue)] = {};
+    loadBlob(prefs, "mvq", offers, sizeof(offers));
+    for (uint8_t mv : offers)
+      if (mv && mv < MOVE_COUNT && !knowsMove(mv)) learnQueue[learnQCount++] = mv;
+  }
   checkLearnGates();
   // siembra: la mascota actual cuenta como criada (guardados antiguos)
   if (speciesId >= 1) registerSpecies(speciesId);

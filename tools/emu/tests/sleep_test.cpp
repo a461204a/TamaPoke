@@ -48,6 +48,17 @@ static void liveMinutes(Pet &p, int startHour, int n){
 }
 
 int main(){
+  // Exercise a real UTC+8 midnight, then pin the UTC fixtures below
+  // independently of the host running this test.
+  clockZoneSet("CST-8");
+  {
+    Pet p; fresh(p, 15);
+    p.setScreenOff(true);
+    ck(!p.sleeping, "23:01 in Taiwan is still before bedtime");
+    liveMinutes(p, 16, 1);
+    ck(p.sleeping, "midnight in Taiwan starts automatic sleep");
+  }
+  clockZoneSet("UTC0");
   // --- THE DAY: putting it down does NOT pause the game
   {
     Pet p; fresh(p, 13);
@@ -190,6 +201,19 @@ int main(){
     p.dbgSetSeen(atHour(9));                         // morning, awake, still empty
     p.fullness = p.joy = p.energy = p.hygiene = 0;
     ck(p.canRunawayNow(), "genuinely empty on waking is still ready to leave");
+  }
+
+  // A caress gives five joy, exactly what a hungry, dirty pet loses
+  // on the next tick. That tick starts a NEW hour of neglect.
+  {
+    Pet p; fresh(p, 12);
+    p.dbgRunawayReady();
+    p.caress();
+    ck(!p.canRunawayNow(), "care cancels the runaway immediately");
+    liveMinutes(p, 12, RUNAWAY_TICKS - 1);
+    ck(p.inTotalNeglect() && !p.canRunawayNow(), "one caress buys a full new hour");
+    p.dbgTick();
+    ck(p.canRunawayNow(), "a new hour of neglect still counts");
   }
 
   // --- an egg is not something you put to sleep
