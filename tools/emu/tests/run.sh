@@ -52,10 +52,9 @@ FLAGS=(-std=c++17 -O1 -w -I"$EMU" -I"$ROOT" -DSPRITE_DIR="\"$ROOT/tools/sdcard/m
 # these drive setup()/loop()/render(), so they need the sketch itself
 needs_sketch() { case "$1" in touch_test|flush_test|joy_test|anim_test|swipe_test|lan_test|console_test|hit_test|starter_test|release_test|gym_region_test|modal_guard_test) return 0;; *) return 1;; esac; }
 
-# and these are standalone: gbsynth.cpp has no Arduino dependency at all, which
-# is the point of it -- linking the game core in would only demand stubs for
-# symbols the test never calls.
-standalone() { case "$1" in synth_test) return 0;; *) return 1;; esac; }
+# The synth and audio task tests only need gbsynth.cpp. The latter includes
+# audio.cpp directly to exercise its private task against a fake queue.
+standalone() { case "$1" in synth_test|audio_task_test) return 0;; *) return 1;; esac; }
 
 # sprite_test drives PmdMon straight off the sprite directory, so it needs the
 # host's SD stubs but none of the sketch

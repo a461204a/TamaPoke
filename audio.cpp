@@ -207,14 +207,21 @@ static void audioTask(void *) {
 
   for (;;) {
     uint8_t m = gMusic;
-    bool wantAudio = (m != MUS_NONE) || gSyn.busy();
-    if (!gOn || !gReady || gSleeping) { gSyn.allOff(); m = MUS_NONE; wantAudio = false; }
+    if (!gOn || !gReady || gSleeping) m = MUS_NONE;
+    if (m == MUS_NONE) {
+      // A stopped track can leave samples on either voice. Only pump()
+      // consumes them, and idle iterations never pump. Polling on busy()
+      // here would spin forever and starve IDLE0 until the task watchdog fires.
+      // Effects run to completion below, so no effect needs draining here.
+      gSyn.allOff();
+      playing = MUS_NONE;
+    }
     updateAmplifierPower();
 
     // An effect always wins the melody voice. With three voices a cue that
     // mixed politely underneath would just be mud; cutting through is both
     // simpler and the right priority.
-    if (xQueueReceive(gQ, &id, wantAudio ? 0 : pdMS_TO_TICKS(40)) == pdTRUE) {
+    if (xQueueReceive(gQ, &id, m == MUS_NONE ? pdMS_TO_TICKS(40) : 0) == pdTRUE) {
       if (gOn && gReady && !gSleeping && id < SFX_COUNT) {
         updateAmplifierPower();
         // NS4150B needs >8 ms to settle after power-up; wait up to 50 ms so short taps aren't clipped.
@@ -236,10 +243,7 @@ static void audioTask(void *) {
       continue;
     }
 
-    if (m == MUS_NONE) {
-      playing = MUS_NONE; mi1 = mi2 = 0; at1 = at2 = clock = 0;
-      continue;
-    }
+    if (m == MUS_NONE) continue;
 
     if (m != playing) { playing = m; mi1 = mi2 = 0; at1 = at2 = clock = 0; }
     updateAmplifierPower();
